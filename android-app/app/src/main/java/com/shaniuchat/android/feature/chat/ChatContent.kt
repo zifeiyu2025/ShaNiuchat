@@ -42,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.LocalStrings
+import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
@@ -127,6 +128,8 @@ fun ChatContent(
                             onReact = viewModel::react,
                             onSpeak = viewModel::speak,
                             onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
+                            versions = message.parentId?.let { viewModel.branchMap[it] } ?: emptyList(),
+                            onSelectBranch = viewModel::selectBranch,
                         )
                     }
                 }
@@ -199,9 +202,11 @@ private fun AssistantReply(
     onCitationClick: () -> Unit,
     reaction: Int,
     speaking: Boolean,
+    versions: List<String>,
     onReact: (String, Int) -> Unit,
     onSpeak: (AssistantMessage) -> Unit,
     onShare: (AssistantMessage) -> Unit,
+    onSelectBranch: (String, String) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -237,14 +242,14 @@ private fun AssistantReply(
             when (unit) {
                 is ReplyBlock.Thinking -> {
                     if (unit.thinking.isNotBlank()) {
-                        val seconds = if (unit.endedAt != null) {
-                            ((unit.endedAt - unit.startedAt) / 1000).coerceAtLeast(1)
-                        } else {
-                            null
-                        }
-                        BasicText(
-                            text = if (seconds == null) "正在思考…" else "已思考（用时 $seconds 秒）",
-                            style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+                        ThinkingFold(
+                            text = unit.thinking,
+                            seconds = if (unit.endedAt != null) {
+                                ((unit.endedAt - unit.startedAt) / 1000).coerceAtLeast(1)
+                            } else {
+                                null
+                            },
+                            strings = strings,
                         )
                         Spacer(Modifier.height(6.dp))
                     }
@@ -292,6 +297,24 @@ private fun AssistantReply(
                 iconUrls = searchItems.mapNotNull { it.siteIcon },
                 label = "${searchItems.size} ${strings.sourceWebPages}",
                 onClick = { onOpenSources(searchItems) },
+            )
+        }
+
+        if (versions.size > 1) {
+            Spacer(Modifier.height(10.dp))
+            BranchSwitcher(
+                index = versions.indexOf(message.id).coerceAtLeast(0),
+                total = versions.size,
+                onPrev = {
+                    val i = versions.indexOf(message.id)
+                    if (i > 0) onSelectBranch(message.parentId.orEmpty(), versions[i - 1])
+                },
+                onNext = {
+                    val i = versions.indexOf(message.id)
+                    if (i in 0 until versions.size - 1) {
+                        onSelectBranch(message.parentId.orEmpty(), versions[i + 1])
+                    }
+                },
             )
         }
 
@@ -532,5 +555,101 @@ private fun shareText(context: android.content.Context, text: String) {
             android.content.Intent.createChooser(intent, null)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+}
+
+/**
+ * 思考折叠。
+ *
+ * 官方文案「已思考（用时 N 秒）」，可展开查看完整思考过程。
+ * 展开时以次要色渲染思考内容，与正文区分。
+ */
+@Composable
+private fun ThinkingFold(
+    text: String,
+    seconds: Long?,
+    strings: Strings,
+) {
+    val colors = LocalChatColors.current
+    var expanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(ChatDimens.radiusXs))
+            .clickable { expanded = !expanded }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DsIcon(
+            vector = if (expanded) OfficialIcons.ChevronDown else OfficialIcons.ChevronRight,
+            tint = colors.labelTertiary,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        BasicText(
+            text = if (seconds == null) {
+                strings.thinkingNow
+            } else {
+                strings.thinkDuration.replace("{count}", seconds.toString())
+            },
+            style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+        )
+    }
+
+    if (expanded) {
+        val blocks = remember(text) { MarkdownParser.parse(text) }
+        Box(Modifier.padding(start = 18.dp, top = 6.dp)) {
+            MarkdownView(
+                blocks = blocks,
+                textColor = colors.labelTertiary,
+                textSize = 14.sp,
+            )
+        }
+    }
+}
+
+/** 分支切换器：‹ 1 / 3 ›，用于在同一提问下切换重新生成的版本 */
+@Composable
+private fun BranchSwitcher(
+    index: Int,
+    total: Int,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .clickable(enabled = index > 0, onClick = onPrev),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.ChevronLeft,
+                tint = if (index > 0) colors.labelSecondary else colors.labelDimmed,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        BasicText(
+            text = "${index + 1} / $total",
+            style = TextStyle(color = colors.labelSecondary, fontSize = 13.sp),
+        )
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .clickable(enabled = index < total - 1, onClick = onNext),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.ChevronRight,
+                tint = if (index < total - 1) colors.labelSecondary else colors.labelDimmed,
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }

@@ -20,6 +20,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun findById(id: String): MessageEntity?
 
+    /** 同一父节点下的所有子节点，即一个分支的全部版本 */
+    @Query("SELECT * FROM messages WHERE parentId = :parentId ORDER BY createdAt ASC")
+    suspend fun listByParent(parentId: String): List<MessageEntity>
+
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM messages WHERE sessionId = :sessionId")
     suspend fun nextSortIndex(sessionId: String): Int
 

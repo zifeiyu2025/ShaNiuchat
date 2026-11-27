@@ -64,6 +64,10 @@ class ChatViewModel : ViewModel() {
     var speakingMessageId by mutableStateOf<String?>(null)
         private set
 
+    /** 分支版本：父节点 id → 其全部子节点 id（按创建时间） */
+    var branchMap by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+
     /** 点赞/点踩：消息 id → 1 赞、-1 踩，未出现的表示未评价 */
     var reactions by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
@@ -82,8 +86,14 @@ class ChatViewModel : ViewModel() {
     fun reload() {
         val id = sessionId ?: return
         viewModelScope.launch {
-            messages = msgRepo.visiblePath(id)
+            val visible = msgRepo.visiblePath(id)
+            messages = visible
             sessionTitle = chatRepo.findSession(id)?.title.orEmpty()
+            // 分支版本需要查库：未激活的兄弟节点不在可见路径里
+            branchMap = visible.filterIsInstance<AssistantMessage>().mapNotNull { reply ->
+                val parent = reply.parentId ?: return@mapNotNull null
+                parent to msgRepo.siblings(parent)
+            }.toMap()
         }
     }
 
@@ -171,6 +181,15 @@ class ChatViewModel : ViewModel() {
         speakingMessageId = null
     }
 
+    /** 切换分支：把父节点的激活子节点指向目标回复 */
+    fun selectBranch(parentId: String, childId: String) {
+        val sid = sessionId ?: return
+        viewModelScope.launch {
+            msgRepo.selectChild(parentId, childId)
+            reload()
+        }
+    }
+
     /** 点赞/点踩，重复点击同向则取消评价 */
     fun react(messageId: String, delta: Int) {
         val current = reactions[messageId] ?: 0
@@ -243,6 +262,8 @@ class ChatViewModel : ViewModel() {
             msgRepo.append(sid, reply)
             // 库里旧的兄弟节点仍在，但激活路径已指向新节点
             messages = historyBefore + question + reply
+            // 新增了一个分支版本，需要刷新分支列表
+            branchMap = branchMap + (question.id to msgRepo.siblings(question.id))
             runStream(sid, historyBefore, question, reply)
         }
     }

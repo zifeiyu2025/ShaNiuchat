@@ -100,6 +100,8 @@ interface Strings {
     val uploadComingSoon: String
     val voiceComingSoon: String
     val autoReadAloud: String
+    val thinkingNow: String
+    val thinkDuration: String
     val contentCaveat: String
 
     // 提示
@@ -180,6 +182,8 @@ object ZhStrings : Strings {
     override val uploadComingSoon = "文件上传将在后续版本支持"
     override val voiceComingSoon = "语音输入将在后续版本支持"
     override val autoReadAloud = "自动朗读"
+    override val thinkingNow = "正在思考…"
+    override val thinkDuration = "已思考（用时 {count} 秒）"
     override val contentCaveat = "内容由 AI 生成，请仔细甄别"
 
     override val apiKeyInvalidRetry = "API Key 无效，请更换后重试"
@@ -259,6 +263,8 @@ object EnStrings : Strings {
     override val uploadComingSoon = "File upload is coming soon"
     override val voiceComingSoon = "Voice input is coming soon"
     override val autoReadAloud = "Auto read aloud"
+    override val thinkingNow = "Thinking…"
+    override val thinkDuration = "Thought for {count}s"
     override val contentCaveat = "Content is AI-generated. Please verify important information."
 
     override val apiKeyInvalidRetry = "Invalid API key. Please change it and try again."

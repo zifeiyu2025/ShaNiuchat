@@ -67,6 +67,10 @@ class MessageRepository(private val db: ChatDatabase) {
     }
 
     /** 把某个父节点的激活子节点切到指定消息（切换版本 / 重新生成后指向新节点） */
+    /** 某个父节点下的所有子节点 id（分支版本），按创建时间排序 */
+    suspend fun siblings(parentId: String): List<String> =
+        messageDao.listByParent(parentId).map { it.id }
+
     suspend fun selectChild(parentId: String, childId: String) {
         messageDao.setSelectedChild(parentId, childId)
     }

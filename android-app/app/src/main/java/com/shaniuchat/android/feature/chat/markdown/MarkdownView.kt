@@ -72,6 +72,8 @@ import kotlinx.coroutines.withContext
 fun MarkdownView(
     blocks: List<MdBlock>,
     modifier: Modifier = Modifier,
+    textColor: Color = LocalChatColors.current.chatBodyText,
+    textSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     onLinkClick: (String) -> Unit = {},
     onCitationClick: (Int) -> Unit = {},
     onCopyCode: (String) -> Unit = {},
@@ -84,6 +86,8 @@ fun MarkdownView(
             }
             BlockView(
                 block = block,
+                textColor = textColor,
+                textSize = textSize,
                 onLinkClick = onLinkClick,
                 onCitationClick = onCitationClick,
                 onCopyCode = onCopyCode,
@@ -95,20 +99,22 @@ fun MarkdownView(
 @Composable
 private fun BlockView(
     block: MdBlock,
+    textColor: Color,
+    textSize: androidx.compose.ui.unit.TextUnit,
     onLinkClick: (String) -> Unit,
     onCitationClick: (Int) -> Unit,
     onCopyCode: (String) -> Unit,
 ) {
     val colors = LocalChatColors.current
     when (block) {
-        is MdBlock.Paragraph -> ParagraphView(block, onLinkClick, onCitationClick)
+        is MdBlock.Paragraph -> ParagraphView(block, textColor, textSize, onLinkClick, onCitationClick)
 
         is MdBlock.Heading -> {
             Column {
                 Spacer(Modifier.height(ChatDimens.spaceSm))
                 InlineText(
                     inlines = block.inlines,
-                    style = headingStyle(block.level, colors),
+                    style = headingStyle(block.level, textColor, textSize),
                     onLinkClick = onLinkClick,
                     onCitationClick = onCitationClick,
                 )
@@ -129,7 +135,7 @@ private fun BlockView(
                 Spacer(Modifier.width(ChatDimens.spaceSm))
                 Column(Modifier.weight(1f)) {
                     block.blocks.forEach { inner ->
-                        BlockView(inner, onLinkClick, onCitationClick, onCopyCode)
+                        BlockView(inner, textColor, textSize, onLinkClick, onCitationClick, onCopyCode)
                     }
                 }
             }
@@ -139,6 +145,8 @@ private fun BlockView(
             items = block.items,
             ordered = false,
             start = 1,
+            textColor = textColor,
+            textSize = textSize,
             onLinkClick = onLinkClick,
             onCitationClick = onCitationClick,
         )
@@ -147,6 +155,8 @@ private fun BlockView(
             items = block.items,
             ordered = true,
             start = block.start,
+            textColor = textColor,
+            textSize = textSize,
             onLinkClick = onLinkClick,
             onCitationClick = onCitationClick,
         )
@@ -171,12 +181,14 @@ private fun BlockView(
 @Composable
 private fun ParagraphView(
     block: MdBlock.Paragraph,
+    textColor: Color,
+    textSize: androidx.compose.ui.unit.TextUnit,
     onLinkClick: (String) -> Unit,
     onCitationClick: (Int) -> Unit,
 ) {
     InlineText(
         inlines = block.inlines,
-        style = bodyStyle(LocalChatColors.current),
+        style = bodyStyle(textColor, textSize),
         onLinkClick = onLinkClick,
         onCitationClick = onCitationClick,
     )
@@ -303,26 +315,28 @@ private fun buildInline(
     return InlineResult(builder.toAnnotatedString(), links, citations)
 }
 
-private fun bodyStyle(colors: ChatColors) = TextStyle(
-    color = colors.chatBodyText,
-    fontSize = 16.sp,
-    lineHeight = 26.sp,
+private fun bodyStyle(
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+) = TextStyle(
+    color = color,
+    fontSize = fontSize,
+    lineHeight = fontSize * 1.625f,
 )
 
-private fun headingStyle(level: Int, colors: ChatColors) = TextStyle(
-    color = colors.chatBodyText,
+private fun headingStyle(
+    level: Int,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+) = TextStyle(
+    color = color,
     fontSize = when (level) {
-        1 -> 22.sp
-        2 -> 19.sp
-        3 -> 17.sp
-        else -> 16.sp
+        1 -> fontSize * 1.375f
+        2 -> fontSize * 1.1875f
+        3 -> fontSize * 1.0625f
+        else -> fontSize
     },
-    lineHeight = when (level) {
-        1 -> 30.sp
-        2 -> 26.sp
-        3 -> 24.sp
-        else -> 24.sp
-    },
+    lineHeight = fontSize * 1.5f,
     fontWeight = FontWeight.Bold,
 )
 
@@ -408,6 +422,8 @@ private fun ListView(
     items: List<MdListItem>,
     ordered: Boolean,
     start: Int,
+    textColor: Color,
+    textSize: androidx.compose.ui.unit.TextUnit,
     onLinkClick: (String) -> Unit,
     onCitationClick: (Int) -> Unit,
 ) {
@@ -420,8 +436,8 @@ private fun ListView(
                 Box(Modifier.width(18.dp), contentAlignment = Alignment.TopStart) {
                     val markerStyle = TextStyle(
                         color = colors.labelSecondary,
-                        fontSize = 16.sp,
-                        lineHeight = 26.sp,
+                        fontSize = textSize,
+                        lineHeight = textSize * 1.625f,
                     )
                     when {
                         item.task != null -> BasicText(
@@ -443,7 +459,7 @@ private fun ListView(
                 Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
                     item.blocks.forEach { inner ->
-                        BlockView(inner, onLinkClick, onCitationClick) { }
+                        BlockView(inner, textColor, textSize, onLinkClick, onCitationClick) { }
                     }
                 }
             }
