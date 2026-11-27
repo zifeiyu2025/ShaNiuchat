@@ -111,10 +111,11 @@ private val Neutral1000 = Color(0xFF0F1115)
 private val Red400 = Color(0xFFF25A5A)
 private val Red600 = Color(0xFFEC1313)
 
-// ── 官方 App 实测色（截屏取色，1156x2510 @480dpi）──
-// 注意：官方 App 用纯中性灰阶，与 chat-demo Web 端的 dsw neutral-bluish（带蓝调）并不相同，
-// 深色底 #1E1E1E vs Web 的 #151517。此处以 App 实测值为准。
-private val AppBrand = Color(0xFF5A7AEA)        // 鲸鱼 Logo 主蓝
+// ── 官方 App 实测色 ──
+// 品牌蓝取自 APK 资源表 color/primary：浅色 #426EFE、深色 #507BF2（比截屏取色更权威，
+// 截图会受 Logo 渐变与抗锯齿影响）。其余中性色为 1156x2510 @480dpi 截屏取色。
+private val AppBrand = Color(0xFF426EFE)
+private val AppBrandDark = Color(0xFF507BF2)
 private val AppGray = Color(0xFF8E9094)         // 分组标题 / 右侧值 / 箭头
 private val AppLightBg = Color(0xFFF8F8F8)
 private val AppLightCard = Color(0xFFFFFFFF)
@@ -192,11 +193,11 @@ val DarkChatColors = ChatColors(
     borderL3 = Color(0x29FFFFFF),
     borderInverted = Color(0x0FFFFFFF),
 
-    brandPrimary = AppBrand,
-    brandText = Color(0xFF8FA6F2),
+    brandPrimary = AppBrandDark,
+    brandText = Color(0xFF7FA0F5),
 
-    buttonPrimaryFill = AppBrand,
-    buttonPrimaryHover = Color(0xFF6B88EE),
+    buttonPrimaryFill = AppBrandDark,
+    buttonPrimaryHover = Color(0xFF6B8DF6),
     buttonContrastFill = AppDarkText,
     buttonElevatedFill = AppDarkCardHigh,
     buttonGhostActiveFill = Color(0xFF2F3A5E),
