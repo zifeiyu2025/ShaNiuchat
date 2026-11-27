@@ -56,4 +56,23 @@ class SessionsViewModel : ViewModel() {
             if (currentSessionId == session.id) currentSessionId = null
         }
     }
+
+    /** 批量删除（官方 session_batch_delete_*） */
+    fun deleteMany(sessions: List<Session>) {
+        if (sessions.isEmpty()) return
+        viewModelScope.launch {
+            sessions.forEach { session ->
+                repo.delete(session.id)
+                if (currentSessionId == session.id) currentSessionId = null
+            }
+        }
+    }
+
+    /** 批量置顶 / 取消置顶（官方 session_batch_pin_*） */
+    fun pinMany(sessions: List<Session>, pinned: Boolean) {
+        if (sessions.isEmpty()) return
+        viewModelScope.launch {
+            sessions.forEach { repo.setPinned(it.id, pinned) }
+        }
+    }
 }

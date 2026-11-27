@@ -97,7 +97,33 @@ interface Strings {
     val unpinSession: String
     val deleteSession: String
     val multiSelect: String
-    val multiSelectHint: String
+
+    /** 多选模式标题（官方 select_chat_title） */
+    val selectChatsTitle: String
+
+    /** 多选模式下已选数量（官方 session_batch_selected_count） */
+    fun batchSelectedCount(count: Int): String
+
+    /** 批量删除确认标题（官方 session_batch_delete_alert_title） */
+    fun batchDeleteAlertTitle(count: Int): String
+
+    /** 批量删除确认说明（官方 session_batch_delete_description） */
+    val batchDeleteDescription: String
+
+    /** 批量删除成功提示（官方 session_batch_delete_success_toast） */
+    fun batchDeleteSuccessToast(count: Int): String
+
+    /** 批量置顶确认（官方 session_batch_pin_alert） */
+    fun batchPinAlert(count: Int): String
+
+    /** 批量取消置顶确认（官方 session_batch_unpin_alert） */
+    fun batchUnpinAlert(count: Int): String
+
+    /** 批量置顶成功提示（官方 session_batch_pin_success_toast） */
+    fun batchPinSuccessToast(count: Int): String
+
+    /** 批量取消置顶成功提示（官方 session_batch_unpin_success_toast） */
+    fun batchUnpinSuccessToast(count: Int): String
     val sessionDeleteMessage: String
     val sessionDeleteConfirm: String
     val groupToday: String
@@ -234,7 +260,16 @@ object ZhStrings : Strings {
     override val unpinSession = "取消置顶"
     override val deleteSession = "删除"
     override val multiSelect = "多选"
-    override val multiSelectHint = "多选功能将在后续版本支持"
+    override val selectChatsTitle = "选择对话"
+    override fun batchSelectedCount(count: Int) = "已选择 $count 个对话"
+    override fun batchDeleteAlertTitle(count: Int) = "删除选择的 $count 个对话?"
+    override val batchDeleteDescription =
+        "删除后，对话将不可恢复，由该对话生成的分享链接也将失效。"
+    override fun batchDeleteSuccessToast(count: Int) = "已删除 $count 个对话"
+    override fun batchPinAlert(count: Int) = "置顶选择的 $count 个对话?"
+    override fun batchUnpinAlert(count: Int) = "取消置顶选择的 $count 个对话?"
+    override fun batchPinSuccessToast(count: Int) = "已置顶 $count 个对话"
+    override fun batchUnpinSuccessToast(count: Int) = "已取消置顶 $count 个对话"
     override val sessionDeleteMessage = "删除后，该对话将不可恢复"
     override val sessionDeleteConfirm = "删除该对话"
     override val groupToday = "今天"
@@ -340,7 +375,23 @@ object EnStrings : Strings {
     override val unpinSession = "Unpin"
     override val deleteSession = "Delete"
     override val multiSelect = "Select"
-    override val multiSelectHint = "Multi-select is coming soon"
+    override val selectChatsTitle = "Select Chats"
+    override fun batchSelectedCount(count: Int) =
+        if (count == 1) "$count chat selected" else "$count chats selected"
+    override fun batchDeleteAlertTitle(count: Int) =
+        if (count == 1) "Delete the selected $count chat?" else "Delete the selected $count chats?"
+    override val batchDeleteDescription =
+        "Deleted chats can't be recovered. Share links from them will be disabled."
+    override fun batchDeleteSuccessToast(count: Int) =
+        if (count == 1) "Deleted $count chat" else "Deleted $count chats"
+    override fun batchPinAlert(count: Int) =
+        if (count == 1) "Pin the selected $count chat?" else "Pin the selected $count chats?"
+    override fun batchUnpinAlert(count: Int) =
+        if (count == 1) "Unpin the selected $count chat?" else "Unpin the selected $count chats?"
+    override fun batchPinSuccessToast(count: Int) =
+        if (count == 1) "Pinned $count chat" else "Pinned $count chats"
+    override fun batchUnpinSuccessToast(count: Int) =
+        if (count == 1) "Unpinned $count chat" else "Unpinned $count chats"
     override val sessionDeleteMessage = "This chat cannot be restored after deletion."
     override val sessionDeleteConfirm = "Delete chat"
     override val groupToday = "Today"

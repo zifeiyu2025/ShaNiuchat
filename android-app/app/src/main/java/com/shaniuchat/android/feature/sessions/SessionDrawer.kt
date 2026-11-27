@@ -1,10 +1,13 @@
 package com.shaniuchat.android.feature.sessions
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -53,6 +57,7 @@ import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsContextMenu
 import com.shaniuchat.android.design.component.DsContextMenuItem
+import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.component.MoreIcon
 import com.shaniuchat.android.design.component.SearchIcon
 import com.shaniuchat.android.design.icon.OfficialIcons
@@ -87,6 +92,20 @@ fun SessionDrawer(
     onDelete: (Session) -> Unit,
     onMultiSelect: (Session) -> Unit,
     onOpenSettings: () -> Unit,
+    /** 多选模式：标题栏显示「选择对话」并可勾选 */
+    selectionMode: Boolean = false,
+    /** 多选模式下已勾选的会话 id */
+    selectedIds: Set<String> = emptySet(),
+    /** 进入多选模式；带入会话则同时勾选它 */
+    onEnterSelectionMode: (Session?) -> Unit = {},
+    /** 切换某个会话的勾选状态 */
+    onToggleSelected: (Session) -> Unit = {},
+    /** 退出多选模式 */
+    onExitSelectionMode: () -> Unit = {},
+    /** 批量置顶 / 取消置顶 */
+    onBatchPin: (Boolean) -> Unit = {},
+    /** 批量删除 */
+    onBatchDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
@@ -138,11 +157,22 @@ fun SessionDrawer(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
                 ),
         ) {
-            DrawerSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = strings.searchHint,
-            )
+            if (selectionMode) {
+                DrawerSelectionHeader(
+                    title = if (selectedIds.isEmpty()) {
+                        strings.selectChatsTitle
+                    } else {
+                        strings.batchSelectedCount(selectedIds.size)
+                    },
+                    onClose = onExitSelectionMode,
+                )
+            } else {
+                DrawerSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = strings.searchHint,
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -150,15 +180,27 @@ fun SessionDrawer(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(top = ChatDimens.spaceSm, bottom = ChatDimens.spaceSm),
             ) {
-                groups.forEach { group ->
+                groups.forEachIndexed { index, group ->
                     item(key = "header-${group.key}") {
-                        DrawerGroupHeader(label = groupLabel(group.key, strings, locale))
+                        DrawerGroupHeader(
+                            label = groupLabel(group.key, strings, locale),
+                            // 官方的「多选」入口挂在列表顶部首个分组标题行右侧
+                            trailing = if (!selectionMode && index == 0) {
+                                { DrawerMultiSelectEntry(onClick = { onEnterSelectionMode(null) }) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                     items(group.sessions, key = { it.id }) { session ->
                         DrawerSessionRow(
                             title = session.title.ifBlank { strings.untitledSession },
                             selected = session.id == currentSessionId,
-                            onClick = { onSelect(session) },
+                            selectionMode = selectionMode,
+                            checked = session.id in selectedIds,
+                            onClick = {
+                                if (selectionMode) onToggleSelected(session) else onSelect(session)
+                            },
                             onLongClick = { bounds ->
                                 menuAnchor = MenuAnchor(session, bounds)
                             },
@@ -167,7 +209,16 @@ fun SessionDrawer(
                 }
             }
 
-            DrawerBottomBar(title = strings.appName, onMore = onOpenSettings)
+            if (selectionMode) {
+                DrawerBatchBar(
+                    enabled = selectedIds.isNotEmpty(),
+                    onPin = { onBatchPin(true) },
+                    onUnpin = { onBatchPin(false) },
+                    onDelete = onBatchDelete,
+                )
+            } else {
+                DrawerBottomBar(title = strings.appName, onMore = onOpenSettings)
+            }
         }
 
         menuAnchor?.let { anchor ->
@@ -264,13 +315,24 @@ private fun DrawerSearchField(
 }
 
 @Composable
-private fun DrawerGroupHeader(label: String) {
+private fun DrawerGroupHeader(
+    label: String,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val colors = LocalChatColors.current
-    BasicText(
-        text = label,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
-        style = TextStyle(color = colors.labelCaption, fontSize = 13.sp),
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(color = colors.labelCaption, fontSize = 13.sp),
+        )
+        Spacer(Modifier.weight(1f))
+        trailing?.invoke()
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -280,6 +342,8 @@ private fun DrawerSessionRow(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: (Rect) -> Unit,
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val typography = LocalChatTypography.current
@@ -291,7 +355,7 @@ private fun DrawerSessionRow(
             .padding(horizontal = 8.dp)
             .height(44.dp)
             .clip(RoundedCornerShape(ChatDimens.radiusSm))
-            .background(if (selected) colors.interactiveBgHover else Color.Transparent)
+            .background(if (selected && !selectionMode) colors.interactiveBgHover else Color.Transparent)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -299,14 +363,210 @@ private fun DrawerSessionRow(
                 onClick = onClick,
                 onLongClick = { onLongClick(bounds) },
             )
-            .padding(horizontal = 12.dp),
+            .padding(start = if (selectionMode) 12.dp else 12.dp, end = 12.dp),
         contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                DrawerCheckCircle(checked = checked)
+                Spacer(Modifier.width(10.dp))
+            }
+            BasicText(
+                text = title,
+                style = typography.small.copy(color = colors.labelPrimary, fontSize = 15.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 多选态的圆圈复选框。
+ *
+ * 官方实测：未选中是空心圆环（约 18dp），选中是品牌蓝实心圆 + 白色对勾。
+ */
+@Composable
+private fun DrawerCheckCircle(checked: Boolean) {
+    val colors = LocalChatColors.current
+    val accent = colors.brandPrimary
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(if (checked) accent else Color.Transparent)
+            .then(
+                if (checked) {
+                    Modifier
+                } else {
+                    Modifier.border(1.5.dp, colors.labelTertiary, CircleShape)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) {
+            Canvas(Modifier.size(12.dp)) {
+                val w = size.width
+                val h = size.height
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, h * 0.52f)
+                    lineTo(w * 0.42f, h * 0.72f)
+                    lineTo(w * 0.78f, h * 0.30f)
+                }
+                drawPath(
+                    path = path,
+                    color = colors.labelPrimaryForeground,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.8.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** 多选模式标题栏：「选择对话」/「已选择 N 个对话」+ 右上关闭 */
+@Composable
+private fun DrawerSelectionHeader(title: String, onClose: () -> Unit) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
+            .height(38.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
             text = title,
-            style = typography.small.copy(color = colors.labelPrimary, fontSize = 15.sp),
+            style = TextStyle(color = colors.labelPrimary, fontSize = 18.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(colors.bgLayer3)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClose,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.Close,
+                tint = colors.labelSecondary,
+                modifier = Modifier.size(11.dp),
+            )
+        }
+    }
+}
+
+/** 多选模式底部操作栏：置顶 | 删除 */
+@Composable
+private fun DrawerBatchBar(
+    enabled: Boolean,
+    onPin: () -> Unit,
+    onUnpin: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val strings = LocalStrings.current
+    Column {
+        // 顶部分隔线
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(colors.bgLayer3),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DrawerBatchAction(
+                label = strings.pinSession,
+                icon = OfficialIcons.Pin,
+                enabled = enabled,
+                destructive = false,
+                onClick = onPin,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                Modifier
+                    .height(20.dp)
+                    .width(0.5.dp)
+                    .background(colors.bgLayer3),
+            )
+            DrawerBatchAction(
+                label = strings.deleteSession,
+                icon = OfficialIcons.Trash,
+                enabled = enabled,
+                destructive = true,
+                onClick = onDelete,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerBatchAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    destructive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    val tint = when {
+        !enabled -> colors.labelTertiary
+        destructive -> colors.stateErrorPrimary
+        else -> colors.labelPrimary
+    }
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DsIcon(vector = icon, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        BasicText(text = label, style = TextStyle(color = tint, fontSize = 16.sp))
+    }
+}
+
+/** 正常态列表顶部的多选入口图标 */
+@Composable
+private fun DrawerMultiSelectEntry(onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        DsIcon(
+            vector = OfficialIcons.Checklist,
+            tint = colors.labelSecondary,
+            modifier = Modifier.size(16.dp),
         )
     }
 }

@@ -89,6 +89,9 @@ fun HomeScreen(
     }
 
     var drawerOpen by remember { mutableStateOf(false) }
+    // 多选模式：官方形态是侧边栏标题换成「选择对话」，条目前带圆圈，底部换操作栏
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     // 同一时刻只允许一个覆盖层
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     // 菜单切换到弹窗时若同帧替换，Compose 会复用同一个 Dialog 窗口导致新内容不显示，
@@ -153,7 +156,35 @@ fun HomeScreen(
                 onRename = { overlay = Overlay.Rename(it) },
                 onTogglePin = viewModel::togglePin,
                 onDelete = { overlay = Overlay.Delete(it) },
-                onMultiSelect = { toast.show(strings.multiSelectHint) },
+                onMultiSelect = { session ->
+                    selectionMode = true
+                    selectedIds = setOf(session.id)
+                },
+                selectionMode = selectionMode,
+                selectedIds = selectedIds,
+                onEnterSelectionMode = { session ->
+                    selectionMode = true
+                    selectedIds = session?.let { setOf(it.id) } ?: emptySet()
+                },
+                onToggleSelected = { session ->
+                    selectedIds = if (session.id in selectedIds) {
+                        selectedIds - session.id
+                    } else {
+                        selectedIds + session.id
+                    }
+                },
+                onExitSelectionMode = {
+                    selectionMode = false
+                    selectedIds = emptySet()
+                },
+                onBatchPin = { pin ->
+                    val count = selectedIds.size
+                    if (count > 0) overlay = Overlay.BatchPin(count, pin)
+                },
+                onBatchDelete = {
+                    val count = selectedIds.size
+                    if (count > 0) overlay = Overlay.BatchDelete(count)
+                },
                 onOpenSettings = {
                     drawerOpen = false
                     onOpenSettings()
@@ -202,16 +233,65 @@ fun HomeScreen(
             onDismissRequest = { overlay = null },
         )
 
+        is Overlay.BatchDelete -> DsAlertDialog(
+            title = strings.batchDeleteAlertTitle(current.count),
+            message = strings.batchDeleteDescription,
+            confirmText = strings.deleteSession,
+            dismissText = strings.cancel,
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteMany(sessions.filter { it.id in selectedIds })
+                toast.show(strings.batchDeleteSuccessToast(current.count))
+                selectionMode = false
+                selectedIds = emptySet()
+                overlay = null
+            },
+            onDismissRequest = { overlay = null },
+        )
+
+        is Overlay.BatchPin -> {
+            val target = sessions.filter { it.id in selectedIds }
+            // 选中的会话若已全部置顶，则这次操作是取消置顶
+            val pin = !target.all { it.pinned }
+            DsAlertDialog(
+                title = if (pin) {
+                    strings.batchPinAlert(current.count)
+                } else {
+                    strings.batchUnpinAlert(current.count)
+                },
+                confirmText = if (pin) strings.pinSession else strings.unpinSession,
+                dismissText = strings.cancel,
+                destructive = false,
+                onConfirm = {
+                    viewModel.pinMany(target, pin)
+                    toast.show(
+                        if (pin) {
+                            strings.batchPinSuccessToast(current.count)
+                        } else {
+                            strings.batchUnpinSuccessToast(current.count)
+                        },
+                    )
+                    selectionMode = false
+                    selectedIds = emptySet()
+                    overlay = null
+                },
+                onDismissRequest = { overlay = null },
+            )
+        }
+
         null -> Unit
     }
 }
 
 /** 主页上的覆盖层：会话操作菜单 / 重命名 / 删除确认，互斥出现 */
 private sealed interface Overlay {
-    val session: Session
+    data class Rename(val session: Session) : Overlay
+    data class Delete(val session: Session) : Overlay
+    /** 批量删除确认 */
+    data class BatchDelete(val count: Int) : Overlay
 
-    data class Rename(override val session: Session) : Overlay
-    data class Delete(override val session: Session) : Overlay
+    /** 批量置顶 / 取消置顶确认 */
+    data class BatchPin(val count: Int, val pin: Boolean) : Overlay
 }
 
 @Composable
