@@ -4,6 +4,7 @@ import android.content.Context
 import com.shaniuchat.android.core.prefs.SettingsStore
 import com.shaniuchat.android.data.local.ChatDatabase
 import com.shaniuchat.android.data.remote.AnthropicApi
+import com.shaniuchat.android.data.remote.AsrApi
 import com.shaniuchat.android.data.remote.FilesApi
 import com.shaniuchat.android.data.remote.ModelsApi
 import com.shaniuchat.android.data.remote.TtsApi
@@ -41,6 +42,9 @@ object AppGraph {
     lateinit var filesApi: FilesApi
         private set
 
+    lateinit var asrApi: AsrApi
+        private set
+
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
@@ -52,6 +56,7 @@ object AppGraph {
         anthropicApi = AnthropicApi()
         ttsApi = TtsApi()
         filesApi = FilesApi()
+        asrApi = AsrApi()
         initialized = true
     }
 }

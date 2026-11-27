@@ -1,10 +1,12 @@
 package com.shaniuchat.android.feature.chat
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,20 +44,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.shaniuchat.android.core.audio.AudioRecorder
+import com.shaniuchat.android.core.audio.VoiceGesture
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsContextMenu
@@ -77,6 +89,7 @@ import com.shaniuchat.android.domain.model.UserMessage
 import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 import com.shaniuchat.android.feature.chat.search.SearchSourcePill
 import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
@@ -110,6 +123,17 @@ fun ChatContent(
         ActivityResultContracts.GetContent(),
     ) { uri -> uri?.let { viewModel.attachFile(context, it) } }
 
+    // 麦克风权限：首次进入语音模式时申请
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleVoiceMode()
+        } else {
+            onShowToast(strings.voicePermissionDenied)
+        }
+    }
+
     // 来源面板：胶囊与引用角标都唤起它
     var sourceItems by remember { mutableStateOf<List<SearchItem>?>(null) }
     val allSources = remember(messages) {
@@ -139,10 +163,61 @@ fun ChatContent(
         }
     }
 
+    // 语音输入的一次性提示：本地渲染，不走全局 toast。
+    // 提示的显示与消失拆成两个 effect：消费 notice 会改 key，
+    // 若把延时放在同一个 effect 里，effect 会被取消导致提示永远不消失。
+    var voiceToast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewModel.voiceNotice) {
+        val notice = viewModel.voiceNotice ?: return@LaunchedEffect
+        voiceToast = when (notice) {
+            VoiceNotice.EMPTY -> strings.voiceInputEmpty
+            VoiceNotice.FAILED -> strings.voiceInputFailed
+            VoiceNotice.INTERRUPTED -> strings.voiceInputInterrupted
+            VoiceNotice.NETWORK -> strings.voiceNetworkError
+        }
+        viewModel.consumeVoiceNotice()
+    }
+    LaunchedEffect(voiceToast) {
+        if (voiceToast == null) return@LaunchedEffect
+        delay(2400)
+        voiceToast = null
+    }
+
+    // 「按住说话」区域的位置（根布局坐标系）。
+    // 语音手势挂在根节点上——手指上滑后会离开按钮范围，
+    // 若把手势挂在按钮自身的 pointerInput 上，节点会脱离命中路径导致手势中断。
+    // 命中判定时要把根坐标换算到根节点的局部坐标，才能和 down.position 对齐。
+    val voiceTalkBounds = remember { mutableStateOf<Rect?>(null) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootBounds = it.boundsInRoot() },
+            .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val areaRoot = voiceTalkBounds.value
+                        if (!viewModel.voiceMode || areaRoot == null) continue
+                        val area = areaRoot.translate(-rootBounds.left, -rootBounds.top)
+                        if (!area.contains(down.position)) continue
+                        down.consume()
+                        var dy = 0f
+                        viewModel.startVoiceRecording()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            dy += change.positionChange().y
+                            viewModel.updateVoiceSwipe(dy / density.density)
+                            change.consume()
+                        }
+                        viewModel.finishVoiceRecording(
+                            dy / density.density <= -VoiceGesture.CANCEL_THRESHOLD_DP,
+                        )
+                    }
+                }
+            },
     ) {
         Column(modifier.fillMaxSize()) {
             if (messages.isEmpty()) {
@@ -218,12 +293,47 @@ fun ChatContent(
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
                 onUpload = { filePicker.launch("*/*") },
-                onToggleVoice = { onShowToast(strings.voiceComingSoon) },
                 draftFiles = viewModel.draftFiles,
                 onRemoveFile = viewModel::removeDraftFile,
                 editing = viewModel.editTarget != null,
                 onCancelEdit = viewModel::cancelEdit,
+                voiceMode = viewModel.voiceMode,
+                onToggleVoiceMode = {
+                    if (viewModel.voiceMode) {
+                        viewModel.toggleVoiceMode()
+                    } else if (
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            android.Manifest.permission.RECORD_AUDIO,
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        viewModel.toggleVoiceMode()
+                    } else {
+                        micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                onTalkBoundsChange = { voiceTalkBounds.value = it },
             )
+        }
+
+        // 语音提示气泡：官方是屏幕居中的灰色气泡
+        voiceToast?.let { text ->
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.toastBg)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    BasicText(
+                        text = text,
+                        style = TextStyle(color = colors.labelPrimaryForeground, fontSize = 13.sp),
+                    )
+                }
+            }
         }
 
         userMenu?.let { anchor ->
@@ -611,11 +721,13 @@ private fun ComposerBar(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onUpload: () -> Unit,
-    onToggleVoice: () -> Unit,
     draftFiles: List<DraftFile>,
     onRemoveFile: (String) -> Unit,
     editing: Boolean = false,
     onCancelEdit: () -> Unit = {},
+    voiceMode: Boolean = false,
+    onToggleVoiceMode: () -> Unit = {},
+    onTalkBoundsChange: (Rect?) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -643,20 +755,40 @@ private fun ComposerBar(
                 Spacer(Modifier.height(8.dp))
             }
 
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) {
+            // 输入行。语音模式下整行变成「按住说话」，与官方一致：
+            // 官方不是在输入框下方另起一行，而是把输入框本身换成居中的提示文字。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { onTalkBoundsChange(it.boundsInRoot()) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (voiceMode) {
                     BasicText(
-                        text = strings.chatInputPlaceholder,
-                        style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
+                        text = strings.voiceInputButton,
+                        style = TextStyle(color = colors.chatBodyText, fontSize = 16.sp),
                     )
+                } else {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) {
+                            BasicText(
+                                text = strings.chatInputPlaceholder,
+                                style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
+                            )
+                        }
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 120.dp),
+                            textStyle = TextStyle(
+                                color = colors.chatBodyText,
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                            ),
+                            cursorBrush = SolidColor(colors.brandPrimary),
+                        )
+                    }
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 120.dp),
-                    textStyle = TextStyle(color = colors.chatBodyText, fontSize = 16.sp, lineHeight = 24.sp),
-                    cursorBrush = SolidColor(colors.brandPrimary),
-                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -676,17 +808,40 @@ private fun ComposerBar(
                     onClick = onToggleSearch,
                 )
                 Spacer(Modifier.weight(1f))
-                ComposerIconButton(OfficialIcons.Plus, onUpload)
+                ComposerIconButton(
+                    vector = OfficialIcons.Plus,
+                    onClick = onUpload,
+                    contentDescription = strings.uploadFile,
+                )
                 Spacer(Modifier.width(6.dp))
-                // 空输入时是「切换至语音」，有输入或流式中变为发送/停止
-                if (streaming || value.isNotBlank()) {
+                if (voiceMode) {
+                    // 语音模式下始终保留「切换至文字」，否则无法退出语音模式
                     ComposerIconButton(
-                        vector = OfficialIcons.Send,
+                        vector = OfficialIcons.Keyboard,
+                        onClick = onToggleVoiceMode,
+                        contentDescription = strings.switchToText,
+                    )
+                    if (streaming || value.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        ComposerIconButton(
+                            vector = if (streaming) OfficialIcons.Stop else OfficialIcons.Send,
+                            onClick = { if (streaming) onStop() else onSend() },
+                            filled = true,
+                        )
+                    }
+                } else if (streaming || value.isNotBlank()) {
+                    ComposerIconButton(
+                        vector = if (streaming) OfficialIcons.Stop else OfficialIcons.Send,
                         onClick = { if (streaming) onStop() else onSend() },
                         filled = true,
                     )
                 } else {
-                    ComposerIconButton(OfficialIcons.Speaker, onToggleVoice)
+                    // 空输入时是「切换至语音」
+                    ComposerIconButton(
+                        vector = OfficialIcons.Speaker,
+                        onClick = onToggleVoiceMode,
+                        contentDescription = strings.switchToVoice,
+                    )
                 }
             }
         }
@@ -741,6 +896,7 @@ private fun ComposerIconButton(
     vector: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     filled: Boolean = false,
+    contentDescription: String? = null,
 ) {
     val colors = LocalChatColors.current
     Box(
@@ -752,7 +908,14 @@ private fun ComposerIconButton(
                 if (filled) Modifier
                 else Modifier.border(1.dp, colors.labelSecondary, CircleShape),
             )
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         DsIcon(

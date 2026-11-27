@@ -129,6 +129,17 @@ fun HomeScreen(
             }
         }
 
+        // 录音浮层挂在窗口最外层：官方的光晕一直铺到屏幕最下沿，
+        // 若放在 ChatContent 里会被安全区裁掉一截。
+        if (chatViewModel.voiceStatus != VoiceStatus.IDLE) {
+            VoiceOverlay(
+                status = chatViewModel.voiceStatus,
+                levels = chatViewModel.voiceLevels,
+                seconds = chatViewModel.voiceSeconds,
+                swipeToCancel = chatViewModel.voiceSwipeToCancel,
+            )
+        }
+
         if (drawerOpen) {
             SessionDrawer(
                 sessions = sessions,

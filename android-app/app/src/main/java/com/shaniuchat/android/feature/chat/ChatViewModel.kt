@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shaniuchat.android.core.AppGraph
+import com.shaniuchat.android.core.audio.AudioRecorder
+import com.shaniuchat.android.core.audio.VoiceGesture
 import com.shaniuchat.android.data.remote.ApiFailure
 import com.shaniuchat.android.data.remote.StreamEvent
 import com.shaniuchat.android.data.remote.TtsApi
@@ -87,9 +89,35 @@ class ChatViewModel : ViewModel() {
     var reactions by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
 
+    /** 是否处于语音输入模式（输入区多出「按住说话」入口） */
+    var voiceMode by mutableStateOf(false)
+        private set
+
+    /** 语音输入的当前状态 */
+    var voiceStatus by mutableStateOf(VoiceStatus.IDLE)
+        private set
+
+    /** 录音中手指是否已上滑到取消区 */
+    var voiceSwipeToCancel by mutableStateOf(false)
+        private set
+
+    /** 本次录音已录秒数 */
+    var voiceSeconds by mutableStateOf(0)
+        private set
+
+    /** 录音波形采样点（0..1），最近的排在最后 */
+    var voiceLevels by mutableStateOf<List<Float>>(emptyList())
+        private set
+
+    /** 语音输入的一次性提示（识别失败 / 无内容），由界面消费后清空 */
+    var voiceNotice by mutableStateOf<VoiceNotice?>(null)
+        private set
+
     private var job: Job? = null
     private var ttsJob: Job? = null
     private var audioTrack: AudioTrack? = null
+    private val recorder = AudioRecorder()
+    private var voiceJob: Job? = null
 
     fun open(id: String) {
         if (sessionId == id) return
@@ -279,6 +307,123 @@ class ChatViewModel : ViewModel() {
     fun react(messageId: String, delta: Int) {
         val current = reactions[messageId] ?: 0
         reactions = reactions + (messageId to if (current == delta) 0 else delta)
+    }
+
+    // ---------------------------------------------------------------- 语音输入
+
+    /** 在文字输入与语音输入之间切换 */
+    fun toggleVoiceMode() {
+        if (voiceStatus != VoiceStatus.IDLE) return
+        voiceMode = !voiceMode
+        if (!voiceMode) {
+            recorder.cancel()
+            voiceSwipeToCancel = false
+            voiceSeconds = 0
+            voiceLevels = emptyList()
+        }
+    }
+
+    /**
+     * 开始录音。麦克风不可用时返回 false，界面据此提示。
+     */
+    fun startVoiceRecording(): Boolean {
+        if (voiceStatus != VoiceStatus.IDLE) return false
+        if (!recorder.start()) return false
+        voiceStatus = VoiceStatus.RECORDING
+        voiceSwipeToCancel = false
+        voiceSeconds = 0
+        voiceLevels = emptyList()
+        // 采样频率：够画波形即可，同时负责读秒与到点自动结束
+        voiceJob = viewModelScope.launch {
+            while (voiceStatus == VoiceStatus.RECORDING) {
+                voiceSeconds = recorder.elapsedSeconds
+                voiceLevels = recorder.levelSnapshot()
+                if (recorder.elapsedSeconds >= AudioRecorder.MAX_SECONDS) {
+                    finishVoiceRecording(cancel = false)
+                    break
+                }
+                kotlinx.coroutines.delay(200)
+            }
+        }
+        return true
+    }
+
+    /**
+     * 手指在录音浮层上的纵向位移。[offsetDp] 为负表示上滑。
+     */
+    fun updateVoiceSwipe(offsetDp: Float) {
+        if (voiceStatus != VoiceStatus.RECORDING) return
+        voiceSwipeToCancel = VoiceGesture.shouldCancel(offsetDp)
+    }
+
+    /**
+     * 结束录音。[cancel] 为 true 时放弃本次录音，否则送去识别。
+     */
+    fun finishVoiceRecording(cancel: Boolean) {
+        if (voiceStatus != VoiceStatus.RECORDING) return
+        voiceJob?.cancel()
+        voiceJob = null
+        voiceStatus = VoiceStatus.IDLE
+        voiceSwipeToCancel = false
+
+        val wav = if (cancel) null else recorder.stop()
+        if (cancel || wav == null) {
+            voiceSeconds = 0
+            voiceLevels = emptyList()
+            if (!cancel) {
+                // 没采到任何声音：服务端拿不到可识别的音频
+                voiceNotice = VoiceNotice.EMPTY
+            }
+            return
+        }
+
+        voiceStatus = VoiceStatus.RECOGNIZING
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val apiKey = settings.readApiKey().orEmpty()
+                if (apiKey.isBlank()) throw IllegalStateException("no_api_key")
+                val text = AppGraph.asrApi.transcribe(apiKey, wav).trim()
+                withContext(Dispatchers.Main) {
+                    voiceStatus = VoiceStatus.IDLE
+                    voiceSeconds = 0
+                    voiceLevels = emptyList()
+                    if (text.isNotEmpty()) {
+                        // 识别结果直接落到输入框，由用户确认后再发送
+                        input = if (input.isBlank()) text else "$input $text"
+                    } else {
+                        voiceNotice = VoiceNotice.EMPTY
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChatVM", "asr failed", e)
+                withContext(Dispatchers.Main) {
+                    voiceStatus = VoiceStatus.IDLE
+                    voiceSeconds = 0
+                    voiceLevels = emptyList()
+                    voiceNotice = if (e is java.io.IOException) {
+                        VoiceNotice.NETWORK
+                    } else {
+                        VoiceNotice.FAILED
+                    }
+                }
+            }
+        }
+    }
+
+    /** 消费语音提示 */
+    fun consumeVoiceNotice() {
+        voiceNotice = null
+    }
+
+    /** 放弃语音输入（切回文字模式或离开页面时调用） */
+    fun cancelVoice() {
+        voiceJob?.cancel()
+        voiceJob = null
+        recorder.cancel()
+        voiceStatus = VoiceStatus.IDLE
+        voiceSwipeToCancel = false
+        voiceSeconds = 0
+        voiceLevels = emptyList()
     }
 
     fun send() {
@@ -583,6 +728,20 @@ class ChatViewModel : ViewModel() {
         }
     }
 }
+
+/**
+ * 语音输入的三个阶段。
+ *
+ * 官方 App 的形态是「按住说话」：按住录音，上滑取消，松手发送，
+ * 松手后先识别再把文字填进输入框。
+ */
+enum class VoiceStatus { IDLE, RECORDING, RECOGNIZING }
+
+/** 语音输入的提示类型 */
+enum class VoiceNotice { EMPTY, FAILED, INTERRUPTED, NETWORK }
+
+/** 上滑多少 dp 之后松手即取消本次录音 */
+internal const val SWIPE_CANCEL_THRESHOLD_DP = VoiceGesture.CANCEL_THRESHOLD_DP
 
 /**
  * 编辑提问的两种模式。

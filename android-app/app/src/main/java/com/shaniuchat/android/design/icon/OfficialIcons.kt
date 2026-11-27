@@ -129,6 +129,43 @@ object OfficialIcons {
     }
 
 
+    /**
+     * ic_keyboard_outline_26：取自 APK drawable（res/9_.xml）。
+     *
+     * 官方这一张图里每条描边的宽度并不相同（1.87 / 2.1 / 1.7），
+     * 所以按官方原值逐条指定，而不是统一描边宽度。
+     */
+    val Keyboard: ImageVector by lazy {
+        buildStrokedVector(
+            name = "ic_keyboard_outline_26",
+            size = 26f,
+            paths = listOf(
+            "M7.752,18.09H18.25" to 1.87f,
+            "M7.182,13.606H9.582" to 2.1f,
+            "M7.182,9.164H9.582" to 2.1f,
+            "M11.801,13.606H14.201" to 2.1f,
+            "M11.801,9.164H14.201" to 2.1f,
+            "M16.418,13.606H18.818" to 2.1f,
+            "M16.418,9.164H18.818" to 2.1f,
+            "M13.001,12.999m-11.331,0a11.331,11.331 0,1 1,22.662 0a11.331,11.331 0,1 1,-22.662 0" to 1.7f,
+            ),
+        )
+    }
+
+
+    /** ic_mic_filled_20：取自 APK drawable（res/2D.xml），原样保留官方矢量路径 */
+    val Mic: ImageVector by lazy {
+        buildVector(
+            name = "ic_mic_filled_20",
+            size = 20f,
+            paths = listOf(
+            "M16.024,10.992L15.794,11.608C15.015,13.695 13.028,15.212 10.657,15.451V16.728H9.344V15.451C6.973,15.212 4.985,13.695 4.206,11.608L3.976,10.992L5.207,10.533L5.436,11.149C6.087,12.891 7.869,14.173 10,14.173C12.132,14.173 13.915,12.891 14.565,11.149L14.794,10.533L16.024,10.992Z",
+            "M10,3.273C11.862,3.273 13.371,4.782 13.371,6.644V9.631C13.371,11.493 11.862,13.002 10,13.002C8.139,13.002 6.629,11.493 6.629,9.631V6.644C6.629,4.782 8.139,3.273 10,3.273Z",
+            ),
+        )
+    }
+
+
     /** ic_share_outline_20：取自 APK drawable（res/Sx.xml），原样保留官方矢量路径 */
     val Share: ImageVector by lazy {
         buildVector(
@@ -371,6 +408,35 @@ object OfficialIcons {
             } else {
                 builder.addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black))
             }
+        }
+        return builder.build()
+    }
+
+    /**
+     * 构建逐条指定描边宽度的矢量。
+     *
+     * 官方有图标在同一张 vector 里混用不同描边宽度，
+     * 统一宽度会明显走形，因此这类图标单独走这个构造器。
+     */
+    private fun buildStrokedVector(
+        name: String,
+        size: Float,
+        paths: List<Pair<String, Float>>,
+    ): ImageVector {
+        val builder = ImageVector.Builder(
+            name = name,
+            defaultWidth = size.dp,
+            defaultHeight = size.dp,
+            viewportWidth = size,
+            viewportHeight = size,
+        )
+        paths.forEach { (d, width) ->
+            builder.addPath(
+                pathData = addPathNodes(d),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = width,
+            )
         }
         return builder.build()
     }
