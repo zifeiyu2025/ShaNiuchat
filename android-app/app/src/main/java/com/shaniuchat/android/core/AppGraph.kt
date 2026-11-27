@@ -3,8 +3,10 @@ package com.shaniuchat.android.core
 import android.content.Context
 import com.shaniuchat.android.core.prefs.SettingsStore
 import com.shaniuchat.android.data.local.ChatDatabase
+import com.shaniuchat.android.data.remote.AnthropicApi
 import com.shaniuchat.android.data.remote.ModelsApi
 import com.shaniuchat.android.data.repo.ChatRepository
+import com.shaniuchat.android.data.repo.MessageRepository
 
 /**
  * 进程级依赖容器。
@@ -25,12 +27,21 @@ object AppGraph {
     lateinit var chatRepository: ChatRepository
         private set
 
+    lateinit var messageRepository: MessageRepository
+        private set
+
+    lateinit var anthropicApi: AnthropicApi
+        private set
+
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
         settingsStore = SettingsStore(app)
         modelsApi = ModelsApi()
-        chatRepository = ChatRepository(ChatDatabase.build(app))
+        val db = ChatDatabase.build(app)
+        chatRepository = ChatRepository(db)
+        messageRepository = MessageRepository(db)
+        anthropicApi = AnthropicApi()
         initialized = true
     }
 }

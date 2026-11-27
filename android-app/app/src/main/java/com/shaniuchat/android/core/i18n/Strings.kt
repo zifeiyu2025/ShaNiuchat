@@ -30,6 +30,7 @@ interface Strings {
     val close: String
     val save: String
     val retry: String
+    val regenerate: String
     val back: String
     val copy: String
     val copied: String
@@ -110,6 +111,7 @@ object ZhStrings : Strings {
     override val close = "关闭"
     override val save = "保存"
     override val retry = "重试"
+    override val regenerate = "重新生成"
     override val back = "返回"
     override val copy = "复制"
     override val copied = "已复制"
@@ -180,6 +182,7 @@ object EnStrings : Strings {
     override val close = "Close"
     override val save = "Save"
     override val retry = "Retry"
+    override val regenerate = "Regenerate"
     override val back = "Back"
     override val copy = "Copy"
     override val copied = "Copied"

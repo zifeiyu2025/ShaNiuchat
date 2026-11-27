@@ -72,12 +72,17 @@ fun HomeScreen(
     hasApiKey: Boolean,
     onOpenSettings: () -> Unit,
     viewModel: SessionsViewModel = viewModel(),
+    chatViewModel: ChatViewModel = viewModel(),
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     val settings by AppGraph.settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val current = sessions.firstOrNull { it.id == viewModel.currentSessionId }
+
+    LaunchedEffect(viewModel.currentSessionId) {
+        viewModel.currentSessionId?.let { chatViewModel.open(it) }
+    }
 
     var drawerOpen by remember { mutableStateOf(false) }
     // 同一时刻只允许一个覆盖层
@@ -110,10 +115,7 @@ fun HomeScreen(
                     onStart = onOpenSettings,
                 )
             } else {
-                SessionContent(
-                    strings = strings,
-                    onSendAttempt = { toast.show("对话功能将在 P3 接入") },
-                )
+                ChatContent(viewModel = chatViewModel)
             }
         }
 
@@ -286,64 +288,3 @@ private fun ColumnScope.WelcomeContent(
     }
 }
 
-@Composable
-private fun ColumnScope.SessionContent(
-    strings: Strings,
-    onSendAttempt: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    var draft by remember { mutableStateOf("") }
-
-    Column(Modifier.weight(1f).fillMaxWidth()) {
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(colors.inputMajor)
-                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (draft.isEmpty()) {
-                    BasicText(
-                        text = strings.chatInputPlaceholder,
-                        style = TextStyle(color = colors.labelTertiary, fontSize = 15.sp),
-                    )
-                }
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(color = colors.labelPrimary, fontSize = 15.sp),
-                    cursorBrush = SolidColor(colors.brandPrimary),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (draft.isBlank()) colors.interactiveBgHover else colors.brandPrimary,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onSendAttempt,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = "↑",
-                    style = TextStyle(
-                        color = if (draft.isBlank()) colors.labelTertiary else colors.labelPrimaryForeground,
-                        fontSize = 16.sp,
-                    ),
-                )
-            }
-        }
-    }
-}

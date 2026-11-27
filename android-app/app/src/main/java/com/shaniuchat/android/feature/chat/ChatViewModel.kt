@@ -1,0 +1,248 @@
+package com.shaniuchat.android.feature.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.shaniuchat.android.core.AppGraph
+import com.shaniuchat.android.data.remote.ApiFailure
+import com.shaniuchat.android.data.remote.StreamEvent
+import com.shaniuchat.android.domain.model.AssistantMessage
+import com.shaniuchat.android.domain.model.Message
+import com.shaniuchat.android.domain.model.ReplyError
+import com.shaniuchat.android.domain.model.ReplyStatus
+import com.shaniuchat.android.domain.model.UserMessage
+import com.shaniuchat.android.domain.request.RequestBuilder
+import com.shaniuchat.android.domain.stream.ReplyAccumulator
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * 对话编排。
+ *
+ * 流程对照 chat-demo 的 streamReply：
+ * 追加提问与空的助手回复 → 边收边合并 → 结束/停止/出错时统一 settle 并落库。
+ * 流式过程中的 UI 刷新做 80ms 节流，避免每个 token 都触发整棵树重组。
+ */
+class ChatViewModel : ViewModel() {
+
+    private val chatRepo = AppGraph.chatRepository
+    private val msgRepo = AppGraph.messageRepository
+    private val api = AppGraph.anthropicApi
+    private val settings = AppGraph.settingsStore
+
+    var sessionId by mutableStateOf<String?>(null)
+        private set
+
+    var messages by mutableStateOf<List<Message>>(emptyList())
+        private set
+
+    var streaming by mutableStateOf(false)
+        private set
+
+    /** 当前会话标题，用于判断是否需要自动命名 */
+    var sessionTitle by mutableStateOf("")
+        private set
+
+    var thinkingEnabled by mutableStateOf(false)
+    var searchEnabled by mutableStateOf(false)
+
+    var input by mutableStateOf("")
+
+    var failure by mutableStateOf<ApiFailure?>(null)
+        private set
+
+    private var job: Job? = null
+
+    fun open(id: String) {
+        if (sessionId == id) return
+        sessionId = id
+        failure = null
+        reload()
+    }
+
+    fun reload() {
+        val id = sessionId ?: return
+        viewModelScope.launch {
+            messages = msgRepo.visiblePath(id)
+            sessionTitle = chatRepo.findSession(id)?.title.orEmpty()
+        }
+    }
+
+    fun clearFailure() {
+        failure = null
+    }
+
+    fun stop() {
+        job?.cancel()
+    }
+
+    fun send() {
+        android.util.Log.d("ChatVM", "send() sid=$sessionId streaming=$streaming inputLen=${input.length}")
+        val sid = sessionId ?: run {
+            android.util.Log.w("ChatVM", "send() aborted: sessionId is null")
+            return
+        }
+        val text = input.trim()
+        if (text.isEmpty() || streaming) {
+            android.util.Log.w("ChatVM", "send() aborted: empty=${text.isEmpty()} streaming=$streaming")
+            return
+        }
+
+        input = ""
+        failure = null
+
+        val historyBefore = messages
+        val now = System.currentTimeMillis()
+        val user = UserMessage(
+            id = UUID.randomUUID().toString(),
+            parentId = historyBefore.lastOrNull()?.id,
+            createdAt = now,
+            content = text,
+        )
+        val reply = AssistantMessage(
+            id = UUID.randomUUID().toString(),
+            parentId = user.id,
+            createdAt = now,
+            model = RequestBuilder.MODEL,
+            thinking = thinkingEnabled,
+            search = searchEnabled,
+            status = ReplyStatus.STREAMING,
+        )
+
+        job = viewModelScope.launch {
+            msgRepo.append(sid, user)
+            msgRepo.append(sid, reply)
+            messages = historyBefore + user + reply
+            runStream(sid, historyBefore, user, reply)
+        }
+    }
+
+    /** 重新生成：在同一提问下新建兄弟回复，并把它切为激活子节点 */
+    fun regenerate(assistantMessageId: String) {
+        val sid = sessionId ?: return
+        if (streaming) return
+
+        val current = messages
+        val target = current.firstOrNull { it.id == assistantMessageId } as? AssistantMessage ?: return
+        val question = current.firstOrNull { it.id == target.parentId } as? UserMessage ?: return
+        val historyBefore = current.takeWhile { it.id != question.id }
+
+        failure = null
+        val reply = AssistantMessage(
+            id = UUID.randomUUID().toString(),
+            parentId = question.id,
+            createdAt = System.currentTimeMillis(),
+            model = target.model,
+            thinking = target.thinking,
+            search = target.search,
+            status = ReplyStatus.STREAMING,
+        )
+
+        job = viewModelScope.launch {
+            msgRepo.append(sid, reply)
+            // 库里旧的兄弟节点仍在，但激活路径已指向新节点
+            messages = historyBefore + question + reply
+            runStream(sid, historyBefore, question, reply)
+        }
+    }
+
+    private suspend fun runStream(
+        sid: String,
+        historyBefore: List<Message>,
+        question: UserMessage,
+        initialReply: AssistantMessage,
+    ) {
+        streaming = true
+        var reply = initialReply
+        val blockIndexes = mutableMapOf<Int, Int>()
+        var lastFlush = 0L
+        val needsTitle = sessionTitle.isBlank()
+
+        fun publish(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (force || now - lastFlush >= 80) {
+                lastFlush = now
+                messages = messages.map { if (it.id == reply.id) reply else it }
+            }
+        }
+
+        try {
+            val apiKey = settings.readApiKey()
+                if (apiKey.isNullOrBlank()) {
+                    reply = ReplyAccumulator.settle(
+                        reply,
+                        ReplyStatus.ERROR,
+                        System.currentTimeMillis(),
+                        ReplyError(kind = "auth", message = "no_api_key"),
+                    )
+                    publish(force = true)
+                    return
+                }
+
+                val body = RequestBuilder.buildBody(
+                    history = historyBefore,
+                    question = question,
+                    thinking = initialReply.thinking,
+                    search = initialReply.search,
+                    latestReminder = RequestBuilder.latestReminder(),
+                    requestTitle = needsTitle,
+                )
+
+                api.streamMessages(apiKey, body).collect { event ->
+                    // 服务端在 message_delta 里下发标题，仅在会话尚未命名时采纳
+                    if (event is StreamEvent.MessageDelta &&
+                        needsTitle &&
+                        !event.title.isNullOrBlank()
+                    ) {
+                        val title = event.title.trim()
+                        chatRepo.rename(sid, title)
+                        sessionTitle = title
+                    }
+                    reply = ReplyAccumulator.apply(
+                        reply,
+                        event,
+                        System.currentTimeMillis(),
+                        blockIndexes,
+                    )
+                    publish()
+                }
+
+                reply = ReplyAccumulator.settle(reply, ReplyStatus.DONE, System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                reply = ReplyAccumulator.settle(reply, ReplyStatus.STOPPED, System.currentTimeMillis())
+                throw e
+            } catch (e: ApiFailure) {
+                android.util.Log.e("ChatVM", "ApiFailure: ${e.message}", e)
+                // 已收到结束原因但缺 message_stop 时按正常结束处理
+                val hasStopReason = reply.stopReason != null && e is ApiFailure.Interrupted
+                reply = if (hasStopReason) {
+                    ReplyAccumulator.settle(reply, ReplyStatus.DONE, System.currentTimeMillis())
+                } else {
+                    failure = e
+                    ReplyAccumulator.settle(
+                        reply,
+                        ReplyStatus.ERROR,
+                        System.currentTimeMillis(),
+                        ReplyError(kind = e.message ?: "unknown", message = e.message.orEmpty()),
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChatVM", "unexpected stream error", e)
+                failure = ApiFailure.Network(e)
+                reply = ReplyAccumulator.settle(
+                    reply,
+                    ReplyStatus.ERROR,
+                    System.currentTimeMillis(),
+                    ReplyError(kind = "protocol", message = e.message.orEmpty()),
+                )
+        } finally {
+            msgRepo.update(sid, reply)
+            messages = messages.map { if (it.id == reply.id) reply else it }
+            streaming = false
+        }
+    }
+}

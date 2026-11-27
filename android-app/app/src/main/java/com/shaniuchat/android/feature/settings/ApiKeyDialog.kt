@@ -135,4 +135,6 @@ internal fun failureText(failure: ApiFailure, strings: Strings): String = when (
     is ApiFailure.ServerBusy -> strings.completionServerBusyToast
     is ApiFailure.Network -> strings.commonNetworkErrorToast
     is ApiFailure.Protocol -> strings.apiKeyVerificationFailed(failure.detail)
+    is ApiFailure.Stream -> strings.unknownError
+    ApiFailure.Interrupted -> strings.commonNetworkErrorToast
 }

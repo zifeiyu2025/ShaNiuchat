@@ -45,6 +45,12 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
     /** 响应不符合协议（状态码异常但非上述语义） */
     data class Protocol(val status: Int, val detail: String) : ApiFailure("protocol_$status: $detail")
 
+    /** 流中返回的错误帧，随后连接关闭 */
+    data class Stream(val detail: String) : ApiFailure("stream: $detail")
+
+    /** 流在 message_stop 之前结束 */
+    data object Interrupted : ApiFailure("interrupted")
+
     /** 是否值得自动重试 */
     val retryable: Boolean
         get() = this is Network || this is RateLimited || this is ServerBusy
