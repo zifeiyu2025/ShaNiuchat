@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- dsw-static-neutral-bluish-00 -->
+    <color name="window_background">#FFFFFFFF</color>
+    <!-- dsw-static-blue-500，用作自适应图标背景 -->
+    <color name="ic_launcher_background">#FF3964FE</color>
+</resources>
