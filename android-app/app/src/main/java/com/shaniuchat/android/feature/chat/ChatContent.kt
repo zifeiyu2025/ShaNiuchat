@@ -1,9 +1,12 @@
 package com.shaniuchat.android.feature.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,16 +42,24 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
+import com.shaniuchat.android.design.component.DsContextMenu
+import com.shaniuchat.android.design.component.DsContextMenuItem
 import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
@@ -65,6 +77,7 @@ import com.shaniuchat.android.domain.model.UserMessage
 import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 import com.shaniuchat.android.feature.chat.search.SearchSourcePill
 import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
+import kotlin.math.roundToInt
 
 /**
  * 对话内容区。
@@ -109,6 +122,16 @@ fun ChatContent(
         }
     }
 
+    // 用户消息长按菜单：锚定在长按位置的下方
+    var userMenu by remember { mutableStateOf<UserMenuAnchor?>(null) }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val menuWidth = with(density) { 190.dp.toPx() }
+    val menuHeight = with(density) { (44 * 3 + 12).dp.toPx() }
+
+    // 长按位置取自根坐标系，而菜单挂在本容器下，需要扣掉本容器的原点
+    var rootBounds by remember { mutableStateOf(Rect.Zero) }
+
     // 流式过程中跟随到底部：末尾追加一个锚点 item，滚动到它即真正到底
     LaunchedEffect(messages.size, messages.lastOrNull()?.let { lastLength(it) }) {
         if (messages.isNotEmpty()) {
@@ -116,75 +139,157 @@ fun ChatContent(
         }
     }
 
-    Column(modifier.fillMaxSize()) {
-        if (messages.isEmpty()) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                BasicText(
-                    text = strings.welcomeMessageChat250808,
-                    style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootBounds = it.boundsInRoot() },
+    ) {
+        Column(modifier.fillMaxSize()) {
+            if (messages.isEmpty()) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    BasicText(
+                        text = strings.welcomeMessageChat250808,
+                        style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(ChatDimens.spaceLg),
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        when (message) {
+                            is UserMessage -> UserText(
+                                message = message,
+                                versions = viewModel.branchMap[message.parentId ?: ""]
+                                    ?: emptyList(),
+                                onSelectBranch = viewModel::selectBranch,
+                                onLongClick = { bounds -> userMenu = UserMenuAnchor(message, bounds) },
+                            )
+
+                            is AssistantMessage -> AssistantReply(
+                                message = message,
+                                onRegenerate = { viewModel.regenerate(message.id) },
+                                onCopyText = onCopyText,
+                                onOpenSources = { sourceItems = it },
+                                onCitationClick = { sourceItems = allSources },
+                                reaction = viewModel.reactions[message.id] ?: 0,
+                                speaking = viewModel.speakingMessageId == message.id,
+                                onReact = viewModel::react,
+                                onSpeak = viewModel::speak,
+                                onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
+                                versions = viewModel.branchMap[message.parentId ?: ""] ?: emptyList(),
+                                onSelectBranch = viewModel::selectBranch,
+                                mermaidRenderer = mermaidRenderer,
+                                canContinue = viewModel.messages.size > 0 &&
+                                    viewModel.messages.lastOrNull()?.id == message.id &&
+                                    ReplyAccumulator.canContinue(message),
+                                onContinue = { viewModel.continueReply(message.id) },
+                            )
+                        }
+                    }
+                    // 底部锚点，用于把列表滚到真正的末尾
+                    item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
+                }
+            }
+
+            sourceItems?.let { items ->
+                SearchSourceSheet(
+                    title = strings.sourceTitle,
+                    items = items,
+                    onDismiss = { sourceItems = null },
+                    onOpen = { item ->
+                        sourceItems = null
+                        onOpenUrl(item.url)
+                    },
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(ChatDimens.spaceLg),
-            ) {
-                items(messages, key = { it.id }) { message ->
-                    when (message) {
-                        is UserMessage -> UserText(message)
-                        is AssistantMessage -> AssistantReply(
-                            message = message,
-                            onRegenerate = { viewModel.regenerate(message.id) },
-                            onCopyText = onCopyText,
-                            onOpenSources = { sourceItems = it },
-                            onCitationClick = { sourceItems = allSources },
-                            reaction = viewModel.reactions[message.id] ?: 0,
-                            speaking = viewModel.speakingMessageId == message.id,
-                            onReact = viewModel::react,
-                            onSpeak = viewModel::speak,
-                            onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
-                            versions = message.parentId?.let { viewModel.branchMap[it] } ?: emptyList(),
-                            onSelectBranch = viewModel::selectBranch,
-                            mermaidRenderer = mermaidRenderer,
-                        )
-                    }
-                }
-                // 底部锚点，用于把列表滚到真正的末尾
-                item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
-            }
-        }
 
-        sourceItems?.let { items ->
-            SearchSourceSheet(
-                title = strings.sourceTitle,
-                items = items,
-                onDismiss = { sourceItems = null },
-                onOpen = { item ->
-                    sourceItems = null
-                    onOpenUrl(item.url)
-                },
+            ComposerBar(
+                value = viewModel.input,
+                onValueChange = { viewModel.input = it },
+                streaming = viewModel.streaming,
+                thinking = viewModel.thinkingEnabled,
+                search = viewModel.searchEnabled,
+                onToggleThinking = { viewModel.thinkingEnabled = !viewModel.thinkingEnabled },
+                onToggleSearch = { viewModel.searchEnabled = !viewModel.searchEnabled },
+                onSend = viewModel::send,
+                onStop = viewModel::stop,
+                onUpload = { filePicker.launch("*/*") },
+                onToggleVoice = { onShowToast(strings.voiceComingSoon) },
+                draftFiles = viewModel.draftFiles,
+                onRemoveFile = viewModel::removeDraftFile,
+                editing = viewModel.editTarget != null,
+                onCancelEdit = viewModel::cancelEdit,
             )
         }
 
-        ComposerBar(
-            value = viewModel.input,
-            onValueChange = { viewModel.input = it },
-            streaming = viewModel.streaming,
-            thinking = viewModel.thinkingEnabled,
-            search = viewModel.searchEnabled,
-            onToggleThinking = { viewModel.thinkingEnabled = !viewModel.thinkingEnabled },
-            onToggleSearch = { viewModel.searchEnabled = !viewModel.searchEnabled },
-            onSend = viewModel::send,
-            onStop = viewModel::stop,
-            onUpload = { filePicker.launch("*/*") },
-            onToggleVoice = { onShowToast(strings.voiceComingSoon) },
-            draftFiles = viewModel.draftFiles,
-            onRemoveFile = viewModel::removeDraftFile,
-        )
+        userMenu?.let { anchor ->
+            // 遮罩吃掉点击，避免菜单外的点击穿透到消息列表
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { userMenu = null },
+                    ),
+            )
+            DsContextMenu(
+                items = buildList {
+                    add(
+                        DsContextMenuItem(
+                            label = strings.copy,
+                            icon = OfficialIcons.Copy,
+                        ) {
+                            userMenu = null
+                            onCopyText(anchor.message.content)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.messagePressEdit,
+                            icon = OfficialIcons.Edit,
+                        ) {
+                            userMenu = null
+                            viewModel.startEdit(anchor.message, EditMode.REPLACE)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.messagePressEditToBranch,
+                            icon = OfficialIcons.Branch,
+                        ) {
+                            userMenu = null
+                            viewModel.startEdit(anchor.message, EditMode.BRANCH)
+                        },
+                    )
+                },
+                modifier = Modifier.offset {
+                    // 官方：右边缘与消息右边缘对齐；下方空间不足时改为向上弹出
+                    val originX = rootBounds.left
+                    val originY = rootBounds.top
+                    val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() } - originY
+                    val below = anchor.bounds.bottom + 4.dp.toPx() - originY
+                    val y = if (below + menuHeight > screenHeight) {
+                        (anchor.bounds.top - menuHeight - 4.dp.toPx() - originY).coerceAtLeast(0f)
+                    } else {
+                        below
+                    }
+                    IntOffset(
+                        x = (anchor.bounds.right - menuWidth - originX).roundToInt().coerceAtLeast(0),
+                        y = y.roundToInt(),
+                    )
+                },
+            )
+        }
     }
 }
+
+/** 长按菜单的锚点：目标消息 + 它在根坐标系里的位置 */
+private data class UserMenuAnchor(val message: UserMessage, val bounds: Rect)
 
 private fun lastLength(message: Message): Int = when (message) {
     is AssistantMessage -> message.blocks.sumOf { block ->
@@ -198,19 +303,60 @@ private fun lastLength(message: Message): Int = when (message) {
     is UserMessage -> message.content.length
 }
 
-/** 用户消息：官方为左对齐纯文本，没有气泡底色 */
+/**
+ * 用户消息：官方为左对齐纯文本，没有气泡底色。
+ *
+ * 长按弹出操作菜单（复制 / 修改 / 修改并创建分支），
+ * 官方 App 的编辑不是就地展开，而是把正文搬进底部输入框。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserText(message: UserMessage) {
+private fun UserText(
+    message: UserMessage,
+    versions: List<String>,
+    onSelectBranch: (String?, String) -> Unit,
+    onLongClick: (Rect) -> Unit,
+) {
     val colors = LocalChatColors.current
-    BasicText(
-        text = message.content,
-        modifier = Modifier.fillMaxWidth(),
-        style = TextStyle(
-            color = colors.chatBodyText,
-            fontSize = 16.sp,
-            lineHeight = 26.sp,
-        ),
-    )
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+
+    Column(Modifier.fillMaxWidth()) {
+        BasicText(
+            text = message.content,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = { onLongClick(bounds) },
+                ),
+            style = TextStyle(
+                color = colors.chatBodyText,
+                fontSize = 16.sp,
+                lineHeight = 26.sp,
+            ),
+        )
+
+        if (versions.size > 1) {
+            Spacer(Modifier.height(10.dp))
+            BranchSwitcher(
+                index = versions.indexOf(message.id).coerceAtLeast(0),
+                total = versions.size,
+                onPrev = {
+                    val i = versions.indexOf(message.id)
+                    if (i > 0) onSelectBranch(message.parentId, versions[i - 1])
+                },
+                onNext = {
+                    val i = versions.indexOf(message.id)
+                    if (i in 0 until versions.size - 1) {
+                        onSelectBranch(message.parentId, versions[i + 1])
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -226,8 +372,10 @@ private fun AssistantReply(
     onReact: (String, Int) -> Unit,
     onSpeak: (AssistantMessage) -> Unit,
     onShare: (AssistantMessage) -> Unit,
-    onSelectBranch: (String, String) -> Unit,
+    onSelectBranch: (String?, String) -> Unit,
     mermaidRenderer: MermaidRenderer? = null,
+    canContinue: Boolean = false,
+    onContinue: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -331,12 +479,12 @@ private fun AssistantReply(
                 total = versions.size,
                 onPrev = {
                     val i = versions.indexOf(message.id)
-                    if (i > 0) onSelectBranch(message.parentId.orEmpty(), versions[i - 1])
+                    if (i > 0) onSelectBranch(message.parentId, versions[i - 1])
                 },
                 onNext = {
                     val i = versions.indexOf(message.id)
                     if (i in 0 until versions.size - 1) {
-                        onSelectBranch(message.parentId.orEmpty(), versions[i + 1])
+                        onSelectBranch(message.parentId, versions[i + 1])
                     }
                 },
             )
@@ -359,6 +507,8 @@ private fun AssistantReply(
                 onSpeak = { onSpeak(message) },
                 onShare = { onShare(message) },
                 onRegenerate = onRegenerate,
+                canContinue = canContinue,
+                onContinue = onContinue,
             )
         }
     }
@@ -375,6 +525,8 @@ private fun ReplyActionBar(
     onSpeak: () -> Unit,
     onShare: () -> Unit,
     onRegenerate: () -> Unit,
+    canContinue: Boolean = false,
+    onContinue: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val accent = colors.brandText
@@ -400,7 +552,29 @@ private fun ReplyActionBar(
         )
         ActionIcon(OfficialIcons.Share, colors.labelTertiary, onShare)
         Spacer(Modifier.weight(1f))
+        if (canContinue) {
+            ContinueButton(onContinue)
+            Spacer(Modifier.width(8.dp))
+        }
         ActionIcon(OfficialIcons.Refresh, colors.labelTertiary, onRegenerate)
+    }
+}
+
+/** 「继续生成」文字按钮：回复被长度上限截断时可续写 */
+@Composable
+private fun ContinueButton(onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .border(1.dp, colors.borderL2, RoundedCornerShape(percent = 50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+    ) {
+        BasicText(
+            text = LocalStrings.current.messageContinue,
+            style = TextStyle(color = colors.labelPrimary, fontSize = 13.sp),
+        )
     }
 }
 
@@ -440,6 +614,8 @@ private fun ComposerBar(
     onToggleVoice: () -> Unit,
     draftFiles: List<DraftFile>,
     onRemoveFile: (String) -> Unit,
+    editing: Boolean = false,
+    onCancelEdit: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -457,6 +633,11 @@ private fun ComposerBar(
                 .background(colors.composerFill)
                 .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
         ) {
+            if (editing) {
+                EditingTip(onCancel = onCancelEdit)
+                Spacer(Modifier.height(8.dp))
+            }
+
             if (draftFiles.isNotEmpty()) {
                 DraftFilesRow(draftFiles = draftFiles, onRemove = onRemoveFile)
                 Spacer(Modifier.height(8.dp))
@@ -515,6 +696,41 @@ private fun ComposerBar(
         BasicText(
             text = strings.aiDisclaimer,
             style = TextStyle(color = colors.labelCaption, fontSize = 12.sp),
+        )
+    }
+}
+
+/**
+ * 编辑态提示条。
+ *
+ * 官方 App 把提问正文搬进输入框改写时，输入框顶部会浮出一条提示并可取消。
+ */
+@Composable
+private fun EditingTip(onCancel: () -> Unit) {
+    val colors = LocalChatColors.current
+    val strings = LocalStrings.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DsIcon(
+            vector = OfficialIcons.Edit,
+            tint = colors.labelTertiary,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        BasicText(
+            text = strings.editingHint,
+            style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+        )
+        Spacer(Modifier.weight(1f))
+        BasicText(
+            text = strings.cancel,
+            style = TextStyle(color = colors.brandText, fontSize = 13.sp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .clickable(onClick = onCancel)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }

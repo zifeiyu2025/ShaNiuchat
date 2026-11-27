@@ -24,6 +24,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE parentId = :parentId ORDER BY createdAt ASC")
     suspend fun listByParent(parentId: String): List<MessageEntity>
 
+    /** 根层消息：parentId 为 null 的那些，编辑根提问会产生兄弟 */
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND parentId IS NULL ORDER BY createdAt ASC")
+    suspend fun listRoots(sessionId: String): List<MessageEntity>
+
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM messages WHERE sessionId = :sessionId")
     suspend fun nextSortIndex(sessionId: String): Int
 
@@ -41,6 +45,10 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
+
+    /** 删除指定的一批消息（编辑提问时用来丢弃旧的后续对话） */
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 
     @Query("DELETE FROM messages")
     suspend fun deleteAll()

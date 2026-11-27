@@ -27,6 +27,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,6 +79,10 @@ class ChatViewModel : ViewModel() {
     var branchMap by mutableStateOf<Map<String, List<String>>>(emptyMap())
         private set
 
+    /** 编辑中的提问；非空表示输入框处于编辑态 */
+    var editTarget by mutableStateOf<EditTarget?>(null)
+        private set
+
     /** 点赞/点踩：消息 id → 1 赞、-1 踩，未出现的表示未评价 */
     var reactions by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
@@ -100,9 +105,10 @@ class ChatViewModel : ViewModel() {
             messages = visible
             sessionTitle = chatRepo.findSession(id)?.title.orEmpty()
             // 分支版本需要查库：未激活的兄弟节点不在可见路径里
-            branchMap = visible.filterIsInstance<AssistantMessage>().mapNotNull { reply ->
-                val parent = reply.parentId ?: return@mapNotNull null
-                parent to msgRepo.siblings(parent)
+            // 根层（parentId 为 null）的兄弟用空串作 key
+            branchMap = visible.map { message ->
+                val parent = message.parentId
+                (parent ?: "") to msgRepo.siblings(id, parent)
             }.toMap()
         }
     }
@@ -260,11 +266,11 @@ class ChatViewModel : ViewModel() {
         draftFiles = draftFiles.filterNot { it.id == id }
     }
 
-    /** 切换分支：把父节点的激活子节点指向目标回复 */
-    fun selectBranch(parentId: String, childId: String) {
+    /** 切换分支：把父节点的激活子节点指向目标回复；根层切换的是会话根消息 */
+    fun selectBranch(parentId: String?, childId: String) {
         val sid = sessionId ?: return
         viewModelScope.launch {
-            msgRepo.selectChild(parentId, childId)
+            msgRepo.selectChild(sid, parentId, childId)
             reload()
         }
     }
@@ -276,16 +282,14 @@ class ChatViewModel : ViewModel() {
     }
 
     fun send() {
-        android.util.Log.d("ChatVM", "send() sid=$sessionId streaming=$streaming inputLen=${input.length}")
-        val sid = sessionId ?: run {
-            android.util.Log.w("ChatVM", "send() aborted: sessionId is null")
+        // 编辑态下发送的是「改写后的提问」，走编辑流程而不是新开一轮
+        if (editTarget != null) {
+            submitEdit()
             return
         }
+        val sid = sessionId ?: return
         val text = input.trim()
-        if (text.isEmpty() || streaming) {
-            android.util.Log.w("ChatVM", "send() aborted: empty=${text.isEmpty()} streaming=$streaming")
-            return
-        }
+        if (text.isEmpty() || streaming) return
 
         input = ""
         failure = null
@@ -348,16 +352,140 @@ class ChatViewModel : ViewModel() {
             // 库里旧的兄弟节点仍在，但激活路径已指向新节点
             messages = historyBefore + question + reply
             // 新增了一个分支版本，需要刷新分支列表
-            branchMap = branchMap + (question.id to msgRepo.siblings(question.id))
+            branchMap = branchMap + (question.id to msgRepo.siblings(sid, question.id))
             runStream(sid, historyBefore, question, reply)
         }
     }
+
+    /**
+     * 进入编辑态：把提问正文载入输入框，等待用户改写。
+     *
+     * 官方 App 的「修改」不是在消息旁就地编辑，而是把正文搬到输入框里改
+     * （输入框上方会浮出一条「修改」提示）。
+     */
+    fun startEdit(message: UserMessage, mode: EditMode) {
+        if (streaming) return
+        editTarget = EditTarget(message.id, mode, message.content)
+        input = message.content
+    }
+
+    /** 放弃编辑，输入框恢复为空 */
+    fun cancelEdit() {
+        if (editTarget == null) return
+        editTarget = null
+        input = ""
+    }
+
+    /**
+     * 提交编辑：以新正文重新发一轮。
+     *
+     * - REPLACE：原提问就地改写，其后的回答与后续对话全部丢弃
+     * - BRANCH：原提问保留，新提问作为同一父节点下的兄弟分支，原对话仍可切回
+     */
+    fun submitEdit() {
+        val sid = sessionId ?: return
+        val target = editTarget ?: return
+        if (streaming) return
+        val text = input.trim()
+        if (text.isEmpty()) return
+
+        val current = messages
+        val index = current.indexOfFirst { it.id == target.messageId }
+        val original = current.getOrNull(index) as? UserMessage
+        if (original == null) {
+            editTarget = null
+            input = ""
+            return
+        }
+
+        input = ""
+        editTarget = null
+        failure = null
+
+        job = viewModelScope.launch {
+            when (target.mode) {
+                EditMode.REPLACE -> {
+                    msgRepo.replaceUserContent(sid, original.id, text)
+                    val question = original.copy(content = text)
+                    val reply = newReply(question.id)
+                    msgRepo.append(sid, reply)
+                    val historyBefore = current.take(index)
+                    val visible = historyBefore + question + reply
+                    messages = visible
+                    branchMap = awaitBranchMap(sid, visible)
+                    runStream(sid, historyBefore, question, reply)
+                }
+
+                EditMode.BRANCH -> {
+                    val question = UserMessage(
+                        id = UUID.randomUUID().toString(),
+                        parentId = original.parentId,
+                        createdAt = System.currentTimeMillis(),
+                        content = text,
+                        files = original.files,
+                    )
+                    val reply = newReply(question.id)
+                    msgRepo.append(sid, question)
+                    msgRepo.append(sid, reply)
+                    // 历史里保留原提问：它缺少配对的回答，不会进入请求上下文
+                    val historyBefore = current.take(index + 1)
+                    val visible = historyBefore + question + reply
+                    messages = visible
+                    branchMap = awaitBranchMap(sid, visible)
+                    runStream(sid, historyBefore, question, reply)
+                }
+            }
+        }
+    }
+
+    /**
+     * 续写：复用同一条回复，以其正文作为前缀再发一轮。
+     *
+     * 新内容追加到原正文之后，因此回复 id 不变；请求体末尾多出一条 assistant 消息，
+     * 服务端据此继续生成。
+     */
+    fun continueReply(messageId: String) {
+        val sid = sessionId ?: return
+        if (streaming) return
+        val current = messages
+        val target = current.lastOrNull() as? AssistantMessage ?: return
+        if (target.id != messageId) return
+        if (!ReplyAccumulator.canContinue(target)) return
+        val question = current.getOrNull(current.size - 2) as? UserMessage ?: return
+
+        failure = null
+        val reply = target.copy(status = ReplyStatus.STREAMING, stopReason = null, error = null)
+        job = viewModelScope.launch {
+            msgRepo.update(sid, reply)
+            messages = current.dropLast(1) + reply
+            runStream(sid, current.dropLast(2), question, reply, prefix = target)
+        }
+    }
+
+    /** 新建一条空的助手回复 */
+    private fun newReply(parentId: String): AssistantMessage = AssistantMessage(
+        id = UUID.randomUUID().toString(),
+        parentId = parentId,
+        createdAt = System.currentTimeMillis(),
+        model = RequestBuilder.MODEL,
+        thinking = thinkingEnabled,
+        search = searchEnabled,
+        status = ReplyStatus.STREAMING,
+    )
+
+    /** 按当前可见路径重建分支版本表 */
+    private suspend fun awaitBranchMap(sessionId: String, visible: List<Message>): Map<String, List<String>> =
+        visible.map { message ->
+            val parent = message.parentId
+            (parent ?: "") to msgRepo.siblings(sessionId, parent)
+        }.toMap()
 
     private suspend fun runStream(
         sid: String,
         historyBefore: List<Message>,
         question: UserMessage,
         initialReply: AssistantMessage,
+        prefix: AssistantMessage? = null,
     ) {
         streaming = true
         var reply = initialReply
@@ -389,6 +517,7 @@ class ChatViewModel : ViewModel() {
                 val body = RequestBuilder.buildBody(
                     history = historyBefore,
                     question = question,
+                    prefix = prefix,
                     thinking = initialReply.thinking,
                     search = initialReply.search,
                     latestReminder = RequestBuilder.latestReminder(),
@@ -444,12 +573,33 @@ class ChatViewModel : ViewModel() {
                     ReplyError(kind = "protocol", message = e.message.orEmpty()),
                 )
         } finally {
-            msgRepo.update(sid, reply)
+            // 停止生成会取消协程，此处的挂起调用会立即抛 CancellationException，
+            // 落库必须放进 NonCancellable，否则已收到的正文会随取消一起丢掉
+            withContext(NonCancellable) {
+                msgRepo.update(sid, reply)
+            }
             messages = messages.map { if (it.id == reply.id) reply else it }
             streaming = false
         }
     }
 }
+
+/**
+ * 编辑提问的两种模式。
+ *
+ * 对应官方 App 长按用户消息后的两个菜单项：
+ * - REPLACE「修改」：原提问就地改写，后续对话丢弃
+ * - BRANCH「修改并创建分支」：原提问保留，新提问作为兄弟分支
+ */
+enum class EditMode { REPLACE, BRANCH }
+
+/** 编辑中的提问 */
+data class EditTarget(
+    val messageId: String,
+    val mode: EditMode,
+    /** 编辑前的正文，用于提示与回退 */
+    val originalText: String,
+)
 
 /** 输入区待发送的附件 */
 data class DraftFile(

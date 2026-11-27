@@ -144,4 +144,29 @@ object ReplyAccumulator {
     fun textOf(reply: AssistantMessage): String =
         reply.blocks.filterIsInstance<ReplyBlock.Text>()
             .joinToString("") { CitationMarks.strip(it.text) }
+
+    /**
+     * 这条回复能否作为续写的前缀。
+     *
+     * 对照 chat-demo 的 `canContinueReply`：
+     * - 出现客户端工具调用后本轮不可续写（prefix 会被置否）
+     * - 被安全拒绝或以工具调用结束的回复不可续写
+     * - 含服务端工具调用/结果的轮次不可续写（上下文里没有这些块的回传形式）
+     * - 服务端模板提示不能作为续写前缀
+     * - 出错的回复不可续写
+     * - **只有被停止或达到输出上限的回复才可续写**：正常说完的回复续写没有意义
+     */
+    fun canContinue(reply: AssistantMessage): Boolean {
+        if (!reply.prefix) return false
+        if (reply.stopReason == "refusal" || reply.stopReason == "tool_use") return false
+        val blocked = reply.blocks.any { block ->
+            block is ReplyBlock.ServerToolUse ||
+                block is ReplyBlock.WebSearchResult ||
+                block is ReplyBlock.WebFetchResult ||
+                (block is ReplyBlock.Text && block.isTemplate)
+        }
+        if (blocked) return false
+        if (reply.status == ReplyStatus.STOPPED) return true
+        return reply.status == ReplyStatus.DONE && reply.stopReason == "max_tokens"
+    }
 }

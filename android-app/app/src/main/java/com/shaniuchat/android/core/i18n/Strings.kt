@@ -47,6 +47,13 @@ interface Strings {
     val mermaidInlineFail: String
     val mermaidInlineEmpty: String
 
+    // 消息编辑与续写（官方 App 资源键：message_press_edit / message_press_edit_to_branch / message_continue）
+    val messagePressEdit: String
+    val messagePressEditToBranch: String
+    val messageContinue: String
+    /** 输入框上方的编辑态提示 */
+    val editingHint: String
+
     // 设置页
     val settingDialogAsideGeneralOptionLabel: String
     val settingDialogAsideDataOptionLabel: String
@@ -144,6 +151,11 @@ object ZhStrings : Strings {
     override val mermaidInlineFail = "渲染失败"
     override val mermaidInlineEmpty = "图表为空"
 
+    override val messagePressEdit = "修改"
+    override val messagePressEditToBranch = "修改并创建分支"
+    override val messageContinue = "继续生成"
+    override val editingHint = "修改"
+
     override val settingDialogAsideGeneralOptionLabel = "通用设置"
     override val settingDialogAsideDataOptionLabel = "数据管理"
     override val settingsGroupAccount = "账户"
@@ -230,6 +242,11 @@ object EnStrings : Strings {
     override val mermaidInlineLoading = "Rendering diagram..."
     override val mermaidInlineFail = "Rendering failed."
     override val mermaidInlineEmpty = "This diagram is empty."
+
+    override val messagePressEdit = "Edit"
+    override val messagePressEditToBranch = "Edit to branch"
+    override val messageContinue = "Continue"
+    override val editingHint = "Edit"
 
     override val settingDialogAsideGeneralOptionLabel = "General"
     override val settingDialogAsideDataOptionLabel = "Data"
