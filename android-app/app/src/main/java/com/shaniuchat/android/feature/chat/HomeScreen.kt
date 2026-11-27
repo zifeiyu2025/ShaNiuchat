@@ -49,12 +49,14 @@ import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsAlertDialog
 import com.shaniuchat.android.design.component.DsButton
+import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.component.DsButtonSize
 import com.shaniuchat.android.design.component.DsInputDialog
 import com.shaniuchat.android.design.component.DsToastHost
 import com.shaniuchat.android.design.component.MenuIcon
 import com.shaniuchat.android.design.component.PlusIcon
 import com.shaniuchat.android.design.component.rememberDsToastState
+import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.domain.model.Session
@@ -108,6 +110,7 @@ fun HomeScreen(
                 title = current?.title?.takeIf { it.isNotBlank() },
                 onMenu = { drawerOpen = true },
                 onNewChat = viewModel::createSession,
+                onToggleAutoRead = { toast.show(strings.autoReadAloud) },
             )
 
             if (current == null) {
@@ -121,6 +124,7 @@ fun HomeScreen(
                     viewModel = chatViewModel,
                     onCopyText = { toast.show(strings.copied) },
                     onOpenUrl = { url -> openUrl(context, url) },
+                    onShowToast = { toast.show(it) },
                 )
             }
         }
@@ -204,6 +208,7 @@ private fun HomeTopBar(
     title: String?,
     onMenu: () -> Unit,
     onNewChat: () -> Unit,
+    onToggleAutoRead: () -> Unit,
 ) {
     val colors = LocalChatColors.current
     Row(
@@ -228,6 +233,14 @@ private fun HomeTopBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // 顶栏右侧依次为「自动朗读」与「开启新对话」
+        CircleIconSlot(onClick = onToggleAutoRead) {
+            DsIcon(
+                vector = OfficialIcons.MuteAudio,
+                tint = colors.labelPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
         CircleIconSlot(onClick = onNewChat) {
             PlusIcon(tint = colors.labelPrimary)
         }

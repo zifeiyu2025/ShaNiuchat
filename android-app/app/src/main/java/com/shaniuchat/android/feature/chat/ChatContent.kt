@@ -1,6 +1,7 @@
 package com.shaniuchat.android.feature.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ fun ChatContent(
     modifier: Modifier = Modifier,
     onCopyText: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onShowToast: (String) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -146,6 +148,8 @@ fun ChatContent(
             onToggleSearch = { viewModel.searchEnabled = !viewModel.searchEnabled },
             onSend = viewModel::send,
             onStop = viewModel::stop,
+            onUpload = { onShowToast(strings.uploadComingSoon) },
+            onToggleVoice = { onShowToast(strings.voiceComingSoon) },
         )
     }
 }
@@ -343,6 +347,8 @@ private fun ComposerBar(
     onToggleSearch: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onUpload: () -> Unit,
+    onToggleVoice: () -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -350,70 +356,124 @@ private fun ComposerBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(colors.inputMajor)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            .padding(horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                BasicText(
-                    text = strings.chatInputPlaceholder,
-                    style = TextStyle(color = colors.labelTertiary, fontSize = 15.sp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(colors.composerFill)
+                .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    BasicText(
+                        text = strings.chatInputPlaceholder,
+                        style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 120.dp),
+                    textStyle = TextStyle(color = colors.chatBodyText, fontSize = 16.sp, lineHeight = 24.sp),
+                    cursorBrush = SolidColor(colors.brandPrimary),
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 120.dp),
-                textStyle = TextStyle(color = colors.labelPrimary, fontSize = 15.sp, lineHeight = 22.sp),
-                cursorBrush = SolidColor(colors.brandPrimary),
-            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TogglePill(
+                    icon = OfficialIcons.Think,
+                    text = strings.deepThinking,
+                    active = thinking,
+                    onClick = onToggleThinking,
+                )
+                Spacer(Modifier.width(8.dp))
+                TogglePill(
+                    icon = OfficialIcons.Globe,
+                    text = strings.smartSearch,
+                    active = search,
+                    onClick = onToggleSearch,
+                )
+                Spacer(Modifier.weight(1f))
+                ComposerIconButton(OfficialIcons.Plus, onUpload)
+                Spacer(Modifier.width(6.dp))
+                // 空输入时是「切换至语音」，有输入或流式中变为发送/停止
+                if (streaming || value.isNotBlank()) {
+                    ComposerIconButton(
+                        vector = OfficialIcons.Send,
+                        onClick = { if (streaming) onStop() else onSend() },
+                        filled = true,
+                    )
+                } else {
+                    ComposerIconButton(OfficialIcons.Speaker, onToggleVoice)
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TogglePill(text = "深度思考", active = thinking, onClick = onToggleThinking)
-            Spacer(Modifier.width(8.dp))
-            TogglePill(text = "智能搜索", active = search, onClick = onToggleSearch)
-            Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (streaming || value.isNotBlank()) colors.brandPrimary else colors.interactiveBgHover)
-                    .clickable(onClick = { if (streaming) onStop() else onSend() }),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = if (streaming) "■" else "↑",
-                    style = TextStyle(
-                        color = if (streaming || value.isNotBlank()) colors.labelPrimaryForeground else colors.labelTertiary,
-                        fontSize = 14.sp,
-                    ),
-                )
-            }
-        }
+        BasicText(
+            text = strings.aiDisclaimer,
+            style = TextStyle(color = colors.labelCaption, fontSize = 12.sp),
+        )
+    }
+}
+
+/** 输入区右侧的圆形图标按钮 */
+@Composable
+private fun ComposerIconButton(
+    vector: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    filled: Boolean = false,
+) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(if (filled) colors.brandPrimary else Color.Transparent)
+            .then(
+                if (filled) Modifier
+                else Modifier.border(1.dp, colors.labelSecondary, CircleShape),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        DsIcon(
+            vector = vector,
+            tint = if (filled) colors.labelPrimaryForeground else colors.chatBodyText,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
 @Composable
-private fun TogglePill(text: String, active: Boolean, onClick: () -> Unit) {
+private fun TogglePill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = LocalChatColors.current
-    Box(
+    val tint = colors.brandText
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (active) colors.buttonGhostActiveFill else Color.Transparent)
+            .background(if (active) colors.buttonGhostActiveFill else colors.chipFill)
+            .border(1.dp, colors.brandText.copy(alpha = 0.30f), RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        DsIcon(vector = icon, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
         BasicText(
             text = text,
-            style = TextStyle(
-                color = if (active) colors.brandText else colors.labelSecondary,
-                fontSize = 13.sp,
-            ),
+            style = TextStyle(color = tint, fontSize = 13.sp),
         )
     }
 }

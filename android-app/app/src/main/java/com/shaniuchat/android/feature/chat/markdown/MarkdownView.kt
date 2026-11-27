@@ -277,10 +277,10 @@ private fun buildInline(
                     // 官方角标：纯数字、小号、上标，不带方括号
                     builder.pushStyle(
                         SpanStyle(
-                            color = colors.brandText,
+                            // 官方角标为浅灰纯数字，无方括号、无底色
+                            color = colors.labelTertiary,
                             fontSize = 11.sp,
                             baselineShift = BaselineShift.Superscript,
-                            background = colors.markdownTag,
                         ),
                     )
                     builder.append(node.index.toString())
