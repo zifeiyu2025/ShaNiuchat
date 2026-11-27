@@ -18,6 +18,9 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 与 Web 端 rspack 的 __API_ORIGIN__ 注入等价：接口地址在构建期固定
+        buildConfigField("String", "API_ORIGIN", "\"https://api.deepseek.com\"")
     }
 
     buildTypes {
@@ -70,6 +73,9 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.animation)
     implementation(libs.compose.material.ripple)
+
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.okhttp)
 
     debugImplementation(libs.compose.ui.tooling)
 
