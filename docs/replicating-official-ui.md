@@ -144,6 +144,6 @@ ImageVector.Builder(name, size.dp, size.dp, viewportWidth = size, viewportHeight
 
 ---
 
-## 七、文案
+## 八、文案
 
 `docs/official-strings.zh-CN.json` 是从 `resources.arsc` 导出的官方中文文案基线，键名与 APK 资源键一致。新写界面时优先查表，不要自己编。
