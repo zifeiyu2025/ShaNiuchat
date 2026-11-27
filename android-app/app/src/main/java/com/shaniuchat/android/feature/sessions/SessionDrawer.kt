@@ -5,9 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,21 +37,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
+import com.shaniuchat.android.design.component.DsContextMenu
+import com.shaniuchat.android.design.component.DsContextMenuItem
 import com.shaniuchat.android.design.component.MoreIcon
+import com.shaniuchat.android.design.component.PencilIcon
+import com.shaniuchat.android.design.component.PinIcon
 import com.shaniuchat.android.design.component.SearchIcon
+import com.shaniuchat.android.design.component.TrashIcon
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.design.theme.LocalChatTypography
 import com.shaniuchat.android.domain.model.Session
+import kotlin.math.roundToInt
 
 private val EN_MONTHS = listOf(
     "January", "February", "March", "April", "May", "June",
@@ -61,7 +73,9 @@ private val EN_MONTHS = listOf(
  * 会话侧边栏。
  *
  * 结构对齐官方：整块更暗底色 + 顶部胶囊搜索框 + 纯文字列表（无卡片、无分割线）
- * + 底部用户区。宽度 300dp（官方实测 299dp）。
+ * + 底部用户区，宽度 300dp（官方实测 299dp）。
+ *
+ * 长按会话项弹出的是**锚定在项下方的浮动菜单**（官方实测形态），而非底部动作面板。
  */
 @Composable
 fun SessionDrawer(
@@ -70,13 +84,20 @@ fun SessionDrawer(
     locale: AppLocale,
     onDismiss: () -> Unit,
     onSelect: (Session) -> Unit,
-    onLongPress: (Session) -> Unit,
+    onRename: (Session) -> Unit,
+    onTogglePin: (Session) -> Unit,
+    onDelete: (Session) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     var query by remember { mutableStateOf("") }
+    var menuAnchor by remember { mutableStateOf<MenuAnchor?>(null) }
+
+    val density = LocalDensity.current
+    // 官方菜单右边缘与列表项右边缘对齐，而非左对齐
+    val menuWidth = with(density) { 190.dp.toPx() }
 
     val filtered = remember(sessions, query) {
         if (query.isBlank()) {
@@ -88,7 +109,7 @@ fun SessionDrawer(
     val groups = remember(filtered) { groupSessions(filtered) }
 
     Box(modifier.fillMaxSize()) {
-        // 遮罩：点击关闭
+        // 遮罩：点击关闭抽屉（菜单打开时先关菜单）
         Box(
             Modifier
                 .fillMaxSize()
@@ -96,7 +117,9 @@ fun SessionDrawer(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = {
+                        if (menuAnchor != null) menuAnchor = null else onDismiss()
+                    },
                 ),
         )
 
@@ -109,7 +132,7 @@ fun SessionDrawer(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = { menuAnchor = null },
                 )
                 // 背景延伸到状态栏，内容避让系统栏
                 .windowInsetsPadding(
@@ -126,35 +149,72 @@ fun SessionDrawer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    top = ChatDimens.spaceSm,
-                    bottom = ChatDimens.spaceSm,
-                ),
+                contentPadding = PaddingValues(top = ChatDimens.spaceSm, bottom = ChatDimens.spaceSm),
             ) {
                 groups.forEach { group ->
                     item(key = "header-${group.key}") {
-                        DrawerGroupHeader(
-                            label = groupLabel(group.key, strings, locale),
-                        )
+                        DrawerGroupHeader(label = groupLabel(group.key, strings, locale))
                     }
                     items(group.sessions, key = { it.id }) { session ->
                         DrawerSessionRow(
                             title = session.title.ifBlank { strings.untitledSession },
                             selected = session.id == currentSessionId,
                             onClick = { onSelect(session) },
-                            onLongClick = { onLongPress(session) },
+                            onLongClick = { bounds ->
+                                menuAnchor = MenuAnchor(session, bounds)
+                            },
                         )
                     }
                 }
             }
 
-            DrawerBottomBar(
-                title = strings.appName,
-                onMore = onOpenSettings,
+            DrawerBottomBar(title = strings.appName, onMore = onOpenSettings)
+        }
+
+        menuAnchor?.let { anchor ->
+            DsContextMenu(
+                items = buildList {
+                    add(
+                        DsContextMenuItem(
+                            label = strings.renameSession,
+                            icon = { tint -> PencilIcon(tint) },
+                        ) {
+                            menuAnchor = null
+                            onRename(anchor.session)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = if (anchor.session.pinned) strings.unpinSession else strings.pinSession,
+                            icon = { tint -> PinIcon(tint) },
+                        ) {
+                            menuAnchor = null
+                            onTogglePin(anchor.session)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.deleteSession,
+                            icon = { tint -> TrashIcon(tint) },
+                            destructive = true,
+                        ) {
+                            menuAnchor = null
+                            onDelete(anchor.session)
+                        },
+                    )
+                },
+                modifier = Modifier.offset {
+                    IntOffset(
+                        x = (anchor.bounds.right - menuWidth).roundToInt(),
+                        y = (anchor.bounds.bottom + 4.dp.toPx()).roundToInt(),
+                    )
+                },
             )
         }
     }
 }
+
+private data class MenuAnchor(val session: Session, val bounds: Rect)
 
 @Composable
 private fun DrawerSearchField(
@@ -211,10 +271,12 @@ private fun DrawerSessionRow(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (Rect) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val typography = LocalChatTypography.current
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -222,11 +284,12 @@ private fun DrawerSessionRow(
             .height(44.dp)
             .clip(RoundedCornerShape(ChatDimens.radiusSm))
             .background(if (selected) colors.interactiveBgHover else Color.Transparent)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-                onLongClick = onLongClick,
+                onLongClick = { onLongClick(bounds) },
             )
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,

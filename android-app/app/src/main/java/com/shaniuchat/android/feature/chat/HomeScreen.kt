@@ -46,8 +46,6 @@ import com.shaniuchat.android.core.AppGraph
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
-import com.shaniuchat.android.design.component.DsActionItem
-import com.shaniuchat.android.design.component.DsActionSheet
 import com.shaniuchat.android.design.component.DsAlertDialog
 import com.shaniuchat.android.design.component.DsButton
 import com.shaniuchat.android.design.component.DsButtonSize
@@ -129,7 +127,9 @@ fun HomeScreen(
                     viewModel.open(it)
                     drawerOpen = false
                 },
-                onLongPress = { overlay = Overlay.Actions(it) },
+                onRename = { overlay = Overlay.Rename(it) },
+                onTogglePin = viewModel::togglePin,
+                onDelete = { overlay = Overlay.Delete(it) },
                 onOpenSettings = {
                     drawerOpen = false
                     onOpenSettings()
@@ -153,27 +153,6 @@ fun HomeScreen(
     }
 
     when (val current = overlay) {
-        is Overlay.Actions -> DsActionSheet(
-            items = listOf(
-                DsActionItem(
-                    if (current.session.pinned) strings.unpinSession else strings.pinSession,
-                ) {
-                    viewModel.togglePin(current.session)
-                    overlay = null
-                },
-                DsActionItem(strings.renameSession) {
-                    overlay = null
-                    pendingOverlay = Overlay.Rename(current.session)
-                },
-                DsActionItem(strings.deleteSession, destructive = true) {
-                    overlay = null
-                    pendingOverlay = Overlay.Delete(current.session)
-                },
-            ),
-            onDismiss = { overlay = null },
-            cancelText = strings.cancel,
-        )
-
         is Overlay.Rename -> DsInputDialog(
             title = strings.renameSessionTitle,
             initialValue = current.session.title,
@@ -207,7 +186,6 @@ fun HomeScreen(
 private sealed interface Overlay {
     val session: Session
 
-    data class Actions(override val session: Session) : Overlay
     data class Rename(override val session: Session) : Overlay
     data class Delete(override val session: Session) : Overlay
 }

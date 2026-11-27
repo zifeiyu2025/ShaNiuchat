@@ -282,3 +282,166 @@ fun MoreIcon(tint: Color, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** 铅笔（重命名） */
+@Composable
+fun PencilIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        // 笔身
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.20f, h * 0.80f),
+            end = Offset(w * 0.72f, h * 0.28f),
+            strokeWidth = stroke * 1.6f,
+            cap = StrokeCap.Round,
+        )
+        // 笔尖
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.20f, h * 0.80f),
+            end = Offset(w * 0.34f, h * 0.74f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // 笔头横线
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.60f, h * 0.22f),
+            end = Offset(w * 0.78f, h * 0.40f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** 图钉（置顶） */
+@Composable
+fun PinIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        // 三角钉身
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.50f, h * 0.10f)
+            lineTo(w * 0.78f, h * 0.52f)
+            lineTo(w * 0.22f, h * 0.52f)
+            close()
+        }
+        drawPath(path, color = tint, style = Stroke(stroke, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        // 针脚
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.52f),
+            end = Offset(w * 0.50f, h * 0.90f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** 多选（勾选框叠层） */
+@Composable
+fun MultiSelectIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.4.dp.toPx()
+        // 后层框
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.30f, h * 0.10f),
+            size = Size(w * 0.58f, h * 0.58f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+            style = Stroke(stroke),
+        )
+        // 前层框
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.10f, h * 0.32f),
+            size = Size(w * 0.58f, h * 0.58f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+            style = Stroke(stroke),
+        )
+        // 勾
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.24f, h * 0.60f),
+            end = Offset(w * 0.36f, h * 0.72f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.36f, h * 0.72f),
+            end = Offset(w * 0.56f, h * 0.46f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** 垃圾桶（删除） */
+@Composable
+fun TrashIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.4.dp.toPx()
+        // 盖子
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.16f, h * 0.26f),
+            end = Offset(w * 0.84f, h * 0.26f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // 提手
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.26f),
+            end = Offset(w * 0.38f, h * 0.14f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.14f),
+            end = Offset(w * 0.62f, h * 0.14f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.62f, h * 0.14f),
+            end = Offset(w * 0.62f, h * 0.26f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // 桶身
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.24f, h * 0.26f),
+            end = Offset(w * 0.30f, h * 0.86f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.76f, h * 0.26f),
+            end = Offset(w * 0.70f, h * 0.86f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.30f, h * 0.86f),
+            end = Offset(w * 0.70f, h * 0.86f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}

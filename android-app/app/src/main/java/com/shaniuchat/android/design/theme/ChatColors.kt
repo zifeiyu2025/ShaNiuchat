@@ -220,7 +220,7 @@ val DarkChatColors = ChatColors(
     bubble = AppDarkCard,
     inputMajor = AppDarkCard,
     selector = Color(0xFF383838),
-    menu = AppDarkCardHigh,
+    menu = Color(0xFF3C3C3D),
     tooltipBg = Color(0xFF383838),
     toastBg = Color(0xFF383838),
     // 官方侧边栏用比主背景更暗的一层（#0F0F0F vs #1E1E1E）形成层次
