@@ -95,7 +95,7 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.bgBase),
+            .background(colors.chatFill),
     ) {
         Column(
             modifier = Modifier
@@ -115,7 +115,10 @@ fun HomeScreen(
                     onStart = onOpenSettings,
                 )
             } else {
-                ChatContent(viewModel = chatViewModel)
+                ChatContent(
+                    viewModel = chatViewModel,
+                    onCopyText = { toast.show(strings.copied) },
+                )
             }
         }
 

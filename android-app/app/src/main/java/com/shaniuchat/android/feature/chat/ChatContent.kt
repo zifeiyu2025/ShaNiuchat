@@ -2,7 +2,7 @@ package com.shaniuchat.android.feature.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.composed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,33 +36,40 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.LocalStrings
+import com.shaniuchat.android.design.component.DsIcon
+import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
+import com.shaniuchat.android.domain.markdown.MarkdownParser
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
 import com.shaniuchat.android.domain.model.UserMessage
+import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 
 /**
  * 对话内容区。
  *
- * P3 用纯文本渲染消息与思考块；Markdown、引用角标、搜索过程卡片在 P4 接入。
+ * P4 起正文改用 Markdown 渲染（自绘，不引组件库），并按官方实测调整：
+ * - 用户消息是左对齐纯文本，无气泡底色
+ * - 助手消息下方是图标操作栏（复制 / 点赞 / 点踩 / 朗读 / 分享），右端独立的重新生成
  */
 @Composable
 fun ChatContent(
     viewModel: ChatViewModel,
     modifier: Modifier = Modifier,
+    onCopyText: (String) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     val messages = viewModel.messages
     val listState = rememberLazyListState()
 
-    // 流式过程中跟随到底部
+    // 流式过程中跟随到底部：末尾追加一个锚点 item，滚动到它即真正到底
     LaunchedEffect(messages.size, messages.lastOrNull()?.let { lastLength(it) }) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.animateScrollToItem(messages.size)
         }
     }
 
@@ -84,13 +90,16 @@ fun ChatContent(
             ) {
                 items(messages, key = { it.id }) { message ->
                     when (message) {
-                        is UserMessage -> UserBubble(message)
+                        is UserMessage -> UserText(message)
                         is AssistantMessage -> AssistantReply(
                             message = message,
                             onRegenerate = { viewModel.regenerate(message.id) },
+                            onCopyText = onCopyText,
                         )
                     }
                 }
+                // 底部锚点，用于把列表滚到真正的末尾
+                item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
             }
         }
 
@@ -120,33 +129,26 @@ private fun lastLength(message: Message): Int = when (message) {
     is UserMessage -> message.content.length
 }
 
+/** 用户消息：官方为左对齐纯文本，没有气泡底色 */
 @Composable
-private fun UserBubble(message: UserMessage) {
+private fun UserText(message: UserMessage) {
     val colors = LocalChatColors.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(ChatDimens.radiusLg))
-                .background(colors.bubble)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            BasicText(
-                text = message.content,
-                style = TextStyle(
-                    color = colors.labelPrimary,
-                    fontSize = 16.sp,
-                    lineHeight = 26.sp,
-                ),
-            )
-        }
-    }
+    BasicText(
+        text = message.content,
+        modifier = Modifier.fillMaxWidth(),
+        style = TextStyle(
+            color = colors.chatBodyText,
+            fontSize = 16.sp,
+            lineHeight = 26.sp,
+        ),
+    )
 }
 
 @Composable
 private fun AssistantReply(
     message: AssistantMessage,
     onRegenerate: () -> Unit,
+    onCopyText: (String) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -171,19 +173,17 @@ private fun AssistantReply(
 
                 is ReplyBlock.Text -> {
                     if (block.text.isNotEmpty()) {
-                        BasicText(
-                            text = block.text,
-                            style = TextStyle(
-                                color = colors.labelPrimary,
-                                fontSize = 16.sp,
-                                lineHeight = 28.sp,
-                            ),
+                        // 流式期间每 80ms 刷新一次，解析成本可接受
+                        val blocks = remember(block.text) { MarkdownParser.parse(block.text) }
+                        MarkdownView(
+                            blocks = blocks,
+                            onCopyCode = onCopyText,
                         )
                     }
                 }
 
                 is ReplyBlock.WebSearchResult, is ReplyBlock.WebFetchResult -> {
-                    // P4 接入搜索过程卡片
+                    // P4.1 接入搜索过程卡片
                 }
 
                 is ReplyBlock.ServerToolUse -> Unit
@@ -207,27 +207,59 @@ private fun AssistantReply(
         }
 
         if (message.status == ReplyStatus.DONE || message.status == ReplyStatus.STOPPED) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BasicText(
-                    text = strings.regenerate,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(ChatDimens.radiusXs))
-                        .clickableNoRipple(onRegenerate),
-                    style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
-                )
-            }
+            Spacer(Modifier.height(12.dp))
+            ReplyActionBar(
+                onCopy = {
+                    val text = message.blocks.filterIsInstance<ReplyBlock.Text>().joinToString("\n") { it.text }
+                    if (text.isNotBlank()) onCopyText(text)
+                },
+                onRegenerate = onRegenerate,
+            )
         }
     }
 }
 
-/** 无涟漪点击（自绘组件统一用法） */
-private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = composed {
-    clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        onClick = onClick,
-    )
+/** 助手消息下方的图标操作栏：复制 / 点赞 / 点踩 / 朗读 / 分享，右端独立的重新生成 */
+@Composable
+private fun ReplyActionBar(
+    onCopy: () -> Unit,
+    onRegenerate: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActionIcon(OfficialIcons.Copy, "复制", onCopy)
+        ActionIcon(OfficialIcons.Like, "赞", {})
+        ActionIcon(OfficialIcons.Dislike, "踩", {})
+        ActionIcon(OfficialIcons.Speaker, "朗读", {})
+        ActionIcon(OfficialIcons.Share, "分享", {})
+        Spacer(Modifier.weight(1f))
+        ActionIcon(OfficialIcons.Refresh, "重新生成", onRegenerate)
+    }
+}
+
+@Composable
+private fun ActionIcon(
+    vector: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        DsIcon(
+            vector = vector,
+            tint = colors.labelTertiary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
 }
 
 @Composable

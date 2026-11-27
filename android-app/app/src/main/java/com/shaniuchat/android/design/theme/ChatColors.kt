@@ -56,6 +56,8 @@ data class ChatColors(
     val labelPrimaryInverted: Color,
 
     // 对话与容器
+    val chatFill: Color,
+    val chatBodyText: Color,
     val bubble: Color,
     val inputMajor: Color,
     val selector: Color,
@@ -161,6 +163,9 @@ val LightChatColors = ChatColors(
     labelPrimaryForeground = Neutral00,
     labelPrimaryInverted = Neutral00,
 
+    // 对话页底色（浅色与设置页同底）
+    chatFill = Neutral00,
+    chatBodyText = AppLightText,
     bubble = AppBrandSoft,
     inputMajor = AppLightCard,
     selector = AppLightBg,
@@ -217,6 +222,9 @@ val DarkChatColors = ChatColors(
     labelPrimaryForeground = Neutral00,
     labelPrimaryInverted = AppDarkCardHigh,
 
+    // 官方对话页比设置页更暗一层（实测 #0F0F0F vs #1E1E1E），正文为带蓝调的 #E1E2EB
+    chatFill = Color(0xFF0F0F0F),
+    chatBodyText = Color(0xFFE1E2EB),
     bubble = AppDarkCard,
     inputMajor = AppDarkCard,
     selector = Color(0xFF383838),
@@ -228,12 +236,13 @@ val DarkChatColors = ChatColors(
     sidebarNavItemActiveAccent = AppDarkCardHigh,
     sidebarNavItemHover = AppDarkCard,
 
-    markdownCitation = Color(0xFF383838),
-    markdownCodeBlock = Color(0xFF252525),
-    markdownCodeBlockBanner = Color(0xFF2E2E2E),
-    markdownInlineCode = Color(0xFF383838),
-    markdownPlaceholder = Color(0xFF2E2E2E),
-    markdownTag = Color(0xFF383838),
+    // 代码块实测：容器 #1E1E1E，banner 与正文之间一条 #2D2D2D 的 1dp 分割线
+    markdownCitation = Color(0xFF1E1E1E),
+    markdownCodeBlock = Color(0xFF1E1E1E),
+    markdownCodeBlockBanner = Color(0xFF1E1E1E),
+    markdownInlineCode = Color(0xFF2D2D2D),
+    markdownPlaceholder = Color(0xFF1E1E1E),
+    markdownTag = Color(0xFF2D2D2D),
 
     stateErrorPrimary = Red400,
     stateErrorSecondary = Red400,
