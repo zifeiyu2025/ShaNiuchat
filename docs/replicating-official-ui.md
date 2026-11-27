@@ -89,8 +89,48 @@ adb -s "$E" logcat -d -t 200 | grep -iE "FATAL|AndroidRuntime"
 
 ---
 
-## 六、尺寸基线（截图量取，density 480）
+## 六、图标必须从 APK 提取，不要手绘
 
+手绘无法还原官方的笔形、图钉角度、线条粗细，最终会被一眼看出不是官方。官方图标就在 `res/drawable` 里。
+
+资源名会被混淆成 `res/hv.xml` 这类短名，需要两步定位：
+
+```bash
+APK=apk/DeepSeek_2.10.0_com.deepseek.chat.apk
+AAPT2=D:/Android/Sdk/build-tools/36.0.0/aapt2.exe
+
+# 1. 按语义名找到资源，再拿到它指向的真实文件
+"$AAPT2" dump resources "$APK" | grep -A1 "drawable/ic_edit_outline_20$" \
+  | grep -oE "res/[A-Za-z0-9_./-]+\.xml"      # → res/hv.xml
+
+# 2. 解码出矢量路径
+"$AAPT2" dump xmltree "$APK" --file res/hv.xml \
+  | grep -E "viewport|pathData"
+```
+
+拿到 `pathData` 与 `viewport` 后直接构建 Compose 向量，不做任何重绘：
+
+```kotlin
+ImageVector.Builder(name, size.dp, size.dp, viewportWidth = size, viewportHeight = size)
+    .addPath(pathData = addPathNodes(pathDataString), fill = SolidColor(Color.Black))
+    .build()
+```
+
+已提取并封装在 `design/icon/OfficialIcons.kt`：
+
+| Compose 名称 | APK 资源 | 文件 |
+|---|---|---|
+| `OfficialIcons.Edit` | `ic_edit_outline_20` | res/hv.xml |
+| `OfficialIcons.Pin` | `ic_pin_outline_20` | res/B1.xml |
+| `OfficialIcons.Unpin` | `ic_unpin_outline_20` | res/nd.xml |
+| `OfficialIcons.Trash` | `ic_trash_outline_20` | res/S0.xml |
+| `OfficialIcons.Checklist` | `ic_checklist_outline_24` | res/Tf.xml |
+
+使用 `Image(rememberVectorPainter(...), colorFilter = ColorFilter.tint(color))` 上色，这样同一份路径可跟随明暗主题。
+
+---
+
+## 七、尺寸基线（截图量取，density 480）
 | 元素 | 值 |
 |---|---|
 | 侧边栏宽度 | 300dp（实测 299dp） |

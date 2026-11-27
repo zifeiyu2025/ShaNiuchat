@@ -79,6 +79,8 @@ interface Strings {
     val pinSession: String
     val unpinSession: String
     val deleteSession: String
+    val multiSelect: String
+    val multiSelectHint: String
     val sessionDeleteMessage: String
     val sessionDeleteConfirm: String
     val groupToday: String
@@ -149,6 +151,8 @@ object ZhStrings : Strings {
     override val pinSession = "置顶"
     override val unpinSession = "取消置顶"
     override val deleteSession = "删除"
+    override val multiSelect = "多选"
+    override val multiSelectHint = "多选功能将在后续版本支持"
     override val sessionDeleteMessage = "删除后，该对话将不可恢复"
     override val sessionDeleteConfirm = "删除该对话"
     override val groupToday = "今天"
@@ -217,6 +221,8 @@ object EnStrings : Strings {
     override val pinSession = "Pin"
     override val unpinSession = "Unpin"
     override val deleteSession = "Delete"
+    override val multiSelect = "Select"
+    override val multiSelectHint = "Multi-select is coming soon"
     override val sessionDeleteMessage = "This chat cannot be restored after deletion."
     override val sessionDeleteConfirm = "Delete chat"
     override val groupToday = "Today"

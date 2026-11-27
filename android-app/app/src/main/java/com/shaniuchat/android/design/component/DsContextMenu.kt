@@ -1,11 +1,14 @@
 package com.shaniuchat.android.design.component
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,8 +33,8 @@ import com.shaniuchat.android.design.theme.LocalChatColors
 
 data class DsContextMenuItem(
     val label: String,
-    /** 传入 tint 绘制线性图标 */
-    val icon: @Composable (Color) -> Unit,
+    /** 官方矢量图标，由 OfficialIcons 提供 */
+    val icon: ImageVector,
     val destructive: Boolean = false,
     val onClick: () -> Unit,
 )
@@ -36,9 +42,9 @@ data class DsContextMenuItem(
 /**
  * 浮动上下文菜单。
  *
- * 形态取自官方实测：锚定在被长按的列表项下方、左边缘对齐，圆角 12dp、
- * 背景比所在面板亮一层（深色 #3C3C3D），每项 44dp，左图标 + 文字。
- * 与 [DsActionSheet]（底部动作面板）是两种不同的官方形态，不可混用。
+ * 形态取自官方实测：锚定在被长按的列表项下方、右边缘与项右边缘对齐，
+ * 圆角 12dp、背景 #3C3C3D（比所在面板亮一层），每项 44dp。
+ * **项之间有一条贯穿全宽的分割线**（官方实测存在，不可省略）。
  */
 @Composable
 fun DsContextMenu(
@@ -55,8 +61,20 @@ fun DsContextMenu(
             .background(colors.menu)
             .padding(vertical = 6.dp),
     ) {
-        items.forEach { item ->
-            val contentColor = if (item.destructive) colors.stateErrorPrimary else colors.labelPrimary
+        items.forEachIndexed { index, item ->
+            if (index > 0) {
+                // 分割线贯穿菜单全宽，从最左延伸到最右
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(ChatDimens.hairline)
+                        .background(colors.borderL2),
+                )
+            }
+
+            val contentColor =
+                if (item.destructive) colors.stateErrorPrimary else colors.labelPrimary
+
             Row(
                 modifier = Modifier
                     .width(190.dp)
@@ -69,12 +87,12 @@ fun DsContextMenu(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.size(18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    item.icon(contentColor)
-                }
+                Image(
+                    painter = rememberVectorPainter(item.icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(contentColor),
+                )
                 Spacer(Modifier.width(12.dp))
                 BasicText(
                     text = item.label,

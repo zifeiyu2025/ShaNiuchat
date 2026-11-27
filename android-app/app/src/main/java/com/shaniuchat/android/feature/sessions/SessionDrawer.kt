@@ -54,10 +54,8 @@ import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsContextMenu
 import com.shaniuchat.android.design.component.DsContextMenuItem
 import com.shaniuchat.android.design.component.MoreIcon
-import com.shaniuchat.android.design.component.PencilIcon
-import com.shaniuchat.android.design.component.PinIcon
 import com.shaniuchat.android.design.component.SearchIcon
-import com.shaniuchat.android.design.component.TrashIcon
+import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.design.theme.LocalChatTypography
@@ -87,6 +85,7 @@ fun SessionDrawer(
     onRename: (Session) -> Unit,
     onTogglePin: (Session) -> Unit,
     onDelete: (Session) -> Unit,
+    onMultiSelect: (Session) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -177,7 +176,7 @@ fun SessionDrawer(
                     add(
                         DsContextMenuItem(
                             label = strings.renameSession,
-                            icon = { tint -> PencilIcon(tint) },
+                            icon = OfficialIcons.Edit,
                         ) {
                             menuAnchor = null
                             onRename(anchor.session)
@@ -186,7 +185,7 @@ fun SessionDrawer(
                     add(
                         DsContextMenuItem(
                             label = if (anchor.session.pinned) strings.unpinSession else strings.pinSession,
-                            icon = { tint -> PinIcon(tint) },
+                            icon = if (anchor.session.pinned) OfficialIcons.Unpin else OfficialIcons.Pin,
                         ) {
                             menuAnchor = null
                             onTogglePin(anchor.session)
@@ -194,8 +193,17 @@ fun SessionDrawer(
                     )
                     add(
                         DsContextMenuItem(
+                            label = strings.multiSelect,
+                            icon = OfficialIcons.Checklist,
+                        ) {
+                            menuAnchor = null
+                            onMultiSelect(anchor.session)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
                             label = strings.deleteSession,
-                            icon = { tint -> TrashIcon(tint) },
+                            icon = OfficialIcons.Trash,
                             destructive = true,
                         ) {
                             menuAnchor = null

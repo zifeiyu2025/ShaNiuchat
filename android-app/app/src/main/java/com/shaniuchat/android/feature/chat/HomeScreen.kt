@@ -130,6 +130,7 @@ fun HomeScreen(
                 onRename = { overlay = Overlay.Rename(it) },
                 onTogglePin = viewModel::togglePin,
                 onDelete = { overlay = Overlay.Delete(it) },
+                onMultiSelect = { toast.show(strings.multiSelectHint) },
                 onOpenSettings = {
                     drawerOpen = false
                     onOpenSettings()
