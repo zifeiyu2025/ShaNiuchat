@@ -71,6 +71,11 @@ data class ChatColors(
     val sidebarNavItemHover: Color,
 
     // Markdown
+    val codeKeyword: Color,
+    val codeString: Color,
+    val codeNumber: Color,
+    val codeComment: Color,
+    val codeFunction: Color,
     val markdownCitation: Color,
     val markdownCodeBlock: Color,
     val markdownCodeBlockBanner: Color,
@@ -180,6 +185,11 @@ val LightChatColors = ChatColors(
     sidebarNavItemActiveAccent = AppBrandSoft,
     sidebarNavItemHover = Color(0xFFEFEFEF),
 
+    codeKeyword = Color(0xFFA626A4),
+    codeString = Color(0xFF50A14F),
+    codeNumber = Color(0xFF986801),
+    codeComment = Color(0xFFA0A1A7),
+    codeFunction = Color(0xFF4078F2),
     markdownCitation = Neutral100,
     markdownCodeBlock = Color(0xFFF5F5F5),
     markdownCodeBlockBanner = Color(0xFFF5F5F5),
@@ -245,6 +255,11 @@ val DarkChatColors = ChatColors(
     sidebarNavItemHover = AppDarkCard,
 
     // 代码块实测：容器 #1E1E1E，banner 与正文之间一条 #2D2D2D 的 1dp 分割线
+    codeKeyword = Color(0xFFC678DD),
+    codeString = Color(0xFF98C379),
+    codeNumber = Color(0xFFD19A66),
+    codeComment = Color(0xFF5C6370),
+    codeFunction = Color(0xFF61AFEF),
     markdownCitation = Color(0xFF1E1E1E),
     markdownCodeBlock = Color(0xFF1E1E1E),
     markdownCodeBlockBanner = Color(0xFF1E1E1E),

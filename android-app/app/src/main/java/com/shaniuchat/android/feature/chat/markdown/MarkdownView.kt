@@ -403,7 +403,8 @@ private fun CodeBlockView(block: MdBlock.CodeBlock, onCopyCode: (String) -> Unit
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             BasicText(
-                text = block.code,
+                // 按语言做语法着色；未识别的语言原样显示
+                text = SyntaxHighlighter.highlight(block.code, block.info, colors),
                 style = TextStyle(
                     color = colors.chatBodyText,
                     fontSize = 13.sp,
