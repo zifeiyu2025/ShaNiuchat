@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -31,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.LocalStrings
@@ -79,6 +83,10 @@ fun ChatContent(
     val messages = viewModel.messages
     val listState = rememberLazyListState()
     val context = LocalContext.current
+
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri -> uri?.let { viewModel.attachFile(context, it) } }
 
     // 来源面板：胶囊与引用角标都唤起它
     var sourceItems by remember { mutableStateOf<List<SearchItem>?>(null) }
@@ -160,8 +168,10 @@ fun ChatContent(
             onToggleSearch = { viewModel.searchEnabled = !viewModel.searchEnabled },
             onSend = viewModel::send,
             onStop = viewModel::stop,
-            onUpload = { onShowToast(strings.uploadComingSoon) },
+            onUpload = { filePicker.launch("*/*") },
             onToggleVoice = { onShowToast(strings.voiceComingSoon) },
+            draftFiles = viewModel.draftFiles,
+            onRemoveFile = viewModel::removeDraftFile,
         )
     }
 }
@@ -414,6 +424,8 @@ private fun ComposerBar(
     onStop: () -> Unit,
     onUpload: () -> Unit,
     onToggleVoice: () -> Unit,
+    draftFiles: List<DraftFile>,
+    onRemoveFile: (String) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -431,6 +443,11 @@ private fun ComposerBar(
                 .background(colors.composerFill)
                 .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
         ) {
+            if (draftFiles.isNotEmpty()) {
+                DraftFilesRow(draftFiles = draftFiles, onRemove = onRemoveFile)
+                Spacer(Modifier.height(8.dp))
+            }
+
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
                     BasicText(
@@ -652,4 +669,89 @@ private fun BranchSwitcher(
             )
         }
     }
+}
+
+/** 输入区上方的待发送附件卡片 */
+@Composable
+private fun DraftFilesRow(
+    draftFiles: List<DraftFile>,
+    onRemove: (String) -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        draftFiles.forEach { file ->
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(ChatDimens.radiusSm))
+                    .background(colors.bgLayer3)
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (file.error != null) colors.stateErrorPrimary else colors.brandText),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsIcon(
+                        vector = if (file.isImage) OfficialIcons.Photo else OfficialIcons.Paperclip,
+                        tint = colors.labelPrimaryForeground,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.widthIn(max = 140.dp)) {
+                    BasicText(
+                        text = file.name,
+                        style = TextStyle(color = colors.chatBodyText, fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        text = when {
+                            file.error != null -> strings_error(file.error)
+                            file.uploading -> "上传中…"
+                            file.serverId != null -> formatSize(file.size)
+                            else -> ""
+                        },
+                        style = TextStyle(
+                            color = if (file.error != null) colors.stateErrorPrimary else colors.labelTertiary,
+                            fontSize = 11.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable { onRemove(file.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsIcon(
+                        vector = OfficialIcons.Close,
+                        tint = colors.labelTertiary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun strings_error(code: String): String = when (code) {
+    "too_large" -> "文件超过 64 MiB"
+    "no_api_key" -> "请先设置 API Key"
+    else -> "上传失败"
+}
+
+private fun formatSize(size: Long): String = when {
+    size >= 1024 * 1024 -> "${size / 1024 / 1024} MiB"
+    size >= 1024 -> "${size / 1024} KiB"
+    else -> "$size B"
 }

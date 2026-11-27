@@ -3,6 +3,9 @@ package com.shaniuchat.android.feature.chat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +16,7 @@ import com.shaniuchat.android.data.remote.ApiFailure
 import com.shaniuchat.android.data.remote.StreamEvent
 import com.shaniuchat.android.data.remote.TtsApi
 import com.shaniuchat.android.domain.model.AssistantMessage
+import com.shaniuchat.android.domain.model.FileAttachmentRef
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyError
 import com.shaniuchat.android.domain.model.ReplyStatus
@@ -24,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 对话编排。
@@ -62,6 +68,10 @@ class ChatViewModel : ViewModel() {
 
     /** 正在朗读的回复 id，非空表示朗读中 */
     var speakingMessageId by mutableStateOf<String?>(null)
+        private set
+
+    /** 输入区待发送的附件 */
+    var draftFiles by mutableStateOf<List<DraftFile>>(emptyList())
         private set
 
     /** 分支版本：父节点 id → 其全部子节点 id（按创建时间） */
@@ -181,6 +191,75 @@ class ChatViewModel : ViewModel() {
         speakingMessageId = null
     }
 
+    /**
+     * 追加附件：立即复制到私有目录并开始上传。
+     *
+     * 上传成功后拿到 file_id，随下一条消息一起发出；
+     * 未完成的附件不会阻塞发送，但也不会被带进请求体。
+     */
+    fun attachFile(context: Context, uri: Uri) {
+        if (draftFiles.size >= MAX_FILES) return
+        val resolver = context.contentResolver
+        val meta = queryFileMeta(resolver, uri) ?: return
+        if (meta.size > MAX_FILE_SIZE) {
+            draftFiles = draftFiles + DraftFile(
+                id = UUID.randomUUID().toString(),
+                name = meta.name,
+                size = meta.size,
+                isImage = meta.isImage,
+                mimeType = meta.mime,
+                localPath = "",
+                error = "too_large",
+            )
+            return
+        }
+
+        val id = UUID.randomUUID().toString()
+        draftFiles = draftFiles + DraftFile(
+            id = id,
+            name = meta.name,
+            size = meta.size,
+            isImage = meta.isImage,
+            mimeType = meta.mime,
+            localPath = "",
+            uploading = true,
+        )
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val apiKey = settings.readApiKey().orEmpty()
+                if (apiKey.isBlank()) throw IllegalStateException("no_api_key")
+
+                val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+                val dest = File(dir, "$id-${meta.name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                resolver.openInputStream(uri).use { input ->
+                    requireNotNull(input) { "cannot open $uri" }
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+
+                val serverId = AppGraph.filesApi.upload(apiKey, dest, meta.mime, meta.isImage)
+                withContext(Dispatchers.Main) {
+                    draftFiles = draftFiles.map {
+                        if (it.id == id) it.copy(localPath = dest.absolutePath, serverId = serverId, uploading = false)
+                        else it
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChatVM", "upload failed", e)
+                withContext(Dispatchers.Main) {
+                    draftFiles = draftFiles.map {
+                        if (it.id == id) it.copy(uploading = false, error = e.message ?: "upload_failed")
+                        else it
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeDraftFile(id: String) {
+        draftFiles = draftFiles.filterNot { it.id == id }
+    }
+
     /** 切换分支：把父节点的激活子节点指向目标回复 */
     fun selectBranch(parentId: String, childId: String) {
         val sid = sessionId ?: return
@@ -213,11 +292,17 @@ class ChatViewModel : ViewModel() {
 
         val historyBefore = messages
         val now = System.currentTimeMillis()
+        val files = draftFiles
+            .filter { it.serverId != null }
+            .map { FileAttachmentRef(id = it.id, name = it.name, serverId = it.serverId, isImage = it.isImage) }
+        draftFiles = emptyList()
+
         val user = UserMessage(
             id = UUID.randomUUID().toString(),
             parentId = historyBefore.lastOrNull()?.id,
             createdAt = now,
             content = text,
+            files = files,
         )
         val reply = AssistantMessage(
             id = UUID.randomUUID().toString(),
@@ -310,7 +395,8 @@ class ChatViewModel : ViewModel() {
                     requestTitle = needsTitle,
                 )
 
-                api.streamMessages(apiKey, body).collect { event ->
+                // 带附件的请求必须声明 files beta 头
+                api.streamMessages(apiKey, body, hasFile = question.files.isNotEmpty()).collect { event ->
                     // 服务端在 message_delta 里下发标题，仅在会话尚未命名时采纳
                     if (event is StreamEvent.MessageDelta &&
                         needsTitle &&
@@ -364,3 +450,65 @@ class ChatViewModel : ViewModel() {
         }
     }
 }
+
+/** 输入区待发送的附件 */
+data class DraftFile(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val isImage: Boolean,
+    val mimeType: String,
+    /** 私有目录里的原件路径 */
+    val localPath: String,
+    /** Files API 返回的 file_id，上传完成后才有 */
+    val serverId: String? = null,
+    val uploading: Boolean = false,
+    val error: String? = null,
+)
+
+private data class FileMeta(
+    val name: String,
+    val size: Long,
+    val mime: String,
+    val isImage: Boolean,
+)
+
+private fun queryFileMeta(resolver: android.content.ContentResolver, uri: Uri): FileMeta? {
+    var name = uri.lastPathSegment ?: "file"
+    var size = 0L
+    resolver.query(uri, null, null, null, null)?.use { cursor ->
+        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (cursor.moveToFirst()) {
+            if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
+            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+        }
+    }
+    val mime = resolver.getType(uri) ?: guessMime(name)
+    return FileMeta(
+        name = name,
+        size = size,
+        mime = mime,
+        isImage = mime.startsWith("image/"),
+    )
+}
+
+private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "pdf" -> "application/pdf"
+    "doc" -> "application/msword"
+    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    "ppt" -> "application/vnd.ms-powerpoint"
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    "txt" -> "text/plain"
+    "md" -> "text/markdown"
+    "csv" -> "text/csv"
+    "json" -> "application/json"
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "webp" -> "image/webp"
+    else -> "application/octet-stream"
+}
+
+/** 单次最多 50 个附件，单文件不超过 64 MiB（与 chat-demo 一致） */
+private const val MAX_FILES = 50
+private const val MAX_FILE_SIZE = 64L * 1024 * 1024
