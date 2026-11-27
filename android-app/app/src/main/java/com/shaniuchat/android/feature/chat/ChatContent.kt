@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +52,7 @@ import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
 import com.shaniuchat.android.domain.model.SearchItem
+import com.shaniuchat.android.domain.stream.ReplyAccumulator
 import com.shaniuchat.android.domain.model.UserMessage
 import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 import com.shaniuchat.android.feature.chat.search.SearchSourcePill
@@ -74,6 +77,7 @@ fun ChatContent(
     val strings = LocalStrings.current
     val messages = viewModel.messages
     val listState = rememberLazyListState()
+    val context = LocalContext.current
 
     // 来源面板：胶囊与引用角标都唤起它
     var sourceItems by remember { mutableStateOf<List<SearchItem>?>(null) }
@@ -118,6 +122,11 @@ fun ChatContent(
                             onCopyText = onCopyText,
                             onOpenSources = { sourceItems = it },
                             onCitationClick = { sourceItems = allSources },
+                            reaction = viewModel.reactions[message.id] ?: 0,
+                            speaking = viewModel.speakingMessageId == message.id,
+                            onReact = viewModel::react,
+                            onSpeak = viewModel::speak,
+                            onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
                         )
                     }
                 }
@@ -188,9 +197,15 @@ private fun AssistantReply(
     onCopyText: (String) -> Unit,
     onOpenSources: (List<SearchItem>) -> Unit,
     onCitationClick: () -> Unit,
+    reaction: Int,
+    speaking: Boolean,
+    onReact: (String, Int) -> Unit,
+    onSpeak: (AssistantMessage) -> Unit,
+    onShare: (AssistantMessage) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
+    val clipboard = LocalClipboardManager.current
 
     val searchItems = remember(message) {
         message.blocks.filterIsInstance<ReplyBlock.WebSearchResult>().flatMap { it.items }
@@ -283,10 +298,19 @@ private fun AssistantReply(
         if (message.status == ReplyStatus.DONE || message.status == ReplyStatus.STOPPED) {
             Spacer(Modifier.height(12.dp))
             ReplyActionBar(
+                reaction = reaction,
+                speaking = speaking,
                 onCopy = {
-                    val text = message.blocks.filterIsInstance<ReplyBlock.Text>().joinToString("\n") { it.text }
-                    if (text.isNotBlank()) onCopyText(text)
+                    val text = ReplyAccumulator.textOf(message)
+                    if (text.isNotBlank()) {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                        onCopyText(text)
+                    }
                 },
+                onLike = { onReact(message.id, 1) },
+                onDislike = { onReact(message.id, -1) },
+                onSpeak = { onSpeak(message) },
+                onShare = { onShare(message) },
                 onRegenerate = onRegenerate,
             )
         }
@@ -296,31 +320,49 @@ private fun AssistantReply(
 /** 助手消息下方的图标操作栏：复制 / 点赞 / 点踩 / 朗读 / 分享，右端独立的重新生成 */
 @Composable
 private fun ReplyActionBar(
+    reaction: Int,
+    speaking: Boolean,
     onCopy: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onSpeak: () -> Unit,
+    onShare: () -> Unit,
     onRegenerate: () -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val accent = colors.brandText
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActionIcon(OfficialIcons.Copy, "复制", onCopy)
-        ActionIcon(OfficialIcons.Like, "赞", {})
-        ActionIcon(OfficialIcons.Dislike, "踩", {})
-        ActionIcon(OfficialIcons.Speaker, "朗读", {})
-        ActionIcon(OfficialIcons.Share, "分享", {})
+        ActionIcon(OfficialIcons.Copy, colors.labelTertiary, onCopy)
+        ActionIcon(
+            if (reaction > 0) OfficialIcons.LikeFill else OfficialIcons.Like,
+            if (reaction > 0) accent else colors.labelTertiary,
+            onLike,
+        )
+        ActionIcon(
+            if (reaction < 0) OfficialIcons.DislikeFill else OfficialIcons.Dislike,
+            if (reaction < 0) accent else colors.labelTertiary,
+            onDislike,
+        )
+        ActionIcon(
+            if (speaking) OfficialIcons.Stop else OfficialIcons.Speaker,
+            if (speaking) accent else colors.labelTertiary,
+            onSpeak,
+        )
+        ActionIcon(OfficialIcons.Share, colors.labelTertiary, onShare)
         Spacer(Modifier.weight(1f))
-        ActionIcon(OfficialIcons.Refresh, "重新生成", onRegenerate)
+        ActionIcon(OfficialIcons.Refresh, colors.labelTertiary, onRegenerate)
     }
 }
 
 @Composable
 private fun ActionIcon(
     vector: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
+    tint: Color,
     onClick: () -> Unit,
 ) {
-    val colors = LocalChatColors.current
     Box(
         modifier = Modifier
             .size(36.dp)
@@ -330,7 +372,7 @@ private fun ActionIcon(
     ) {
         DsIcon(
             vector = vector,
-            tint = colors.labelTertiary,
+            tint = tint,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -474,6 +516,21 @@ private fun TogglePill(
         BasicText(
             text = text,
             style = TextStyle(color = tint, fontSize = 13.sp),
+        )
+    }
+}
+
+/** 用系统分享面板分享文本 */
+private fun shareText(context: android.content.Context, text: String) {
+    if (text.isBlank()) return
+    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, text)
+    }
+    runCatching {
+        context.startActivity(
+            android.content.Intent.createChooser(intent, null)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }

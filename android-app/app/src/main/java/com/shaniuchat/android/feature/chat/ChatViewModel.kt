@@ -1,5 +1,8 @@
 package com.shaniuchat.android.feature.chat
 
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.shaniuchat.android.core.AppGraph
 import com.shaniuchat.android.data.remote.ApiFailure
 import com.shaniuchat.android.data.remote.StreamEvent
+import com.shaniuchat.android.data.remote.TtsApi
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyError
@@ -17,6 +21,7 @@ import com.shaniuchat.android.domain.request.RequestBuilder
 import com.shaniuchat.android.domain.stream.ReplyAccumulator
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -55,7 +60,17 @@ class ChatViewModel : ViewModel() {
     var failure by mutableStateOf<ApiFailure?>(null)
         private set
 
+    /** 正在朗读的回复 id，非空表示朗读中 */
+    var speakingMessageId by mutableStateOf<String?>(null)
+        private set
+
+    /** 点赞/点踩：消息 id → 1 赞、-1 踩，未出现的表示未评价 */
+    var reactions by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+
     private var job: Job? = null
+    private var ttsJob: Job? = null
+    private var audioTrack: AudioTrack? = null
 
     fun open(id: String) {
         if (sessionId == id) return
@@ -78,6 +93,88 @@ class ChatViewModel : ViewModel() {
 
     fun stop() {
         job?.cancel()
+    }
+
+    /**
+     * 朗读回复。再次点击同一条则停止。
+     *
+     * 服务端返回裸 PCM（24kHz / 单声道 / 16bit），边收边播，避免整段下载完才开始出声。
+     */
+    fun speak(message: AssistantMessage) {
+        if (speakingMessageId == message.id) {
+            stopSpeaking()
+            return
+        }
+        stopSpeaking()
+
+        val text = ReplyAccumulator.textOf(message)
+        if (text.isBlank()) return
+
+        ttsJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val apiKey = settings.readApiKey()
+                if (apiKey.isNullOrBlank()) return@launch
+                speakingMessageId = message.id
+
+                val source = AppGraph.ttsApi.openStream(apiKey, text)
+                source.use { input ->
+                    val minBuffer = AudioTrack.getMinBufferSize(
+                        TtsApi.SAMPLE_RATE,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                    )
+                    val bufferSize = maxOf(minBuffer, 8192)
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setSampleRate(TtsApi.SAMPLE_RATE)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build(),
+                        )
+                        .setBufferSizeInBytes(bufferSize)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
+                    audioTrack = track
+                    track.play()
+
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        if (track.write(buffer, 0, read) < 0) break
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChatVM", "TTS failed", e)
+            } finally {
+                audioTrack?.stop()
+                audioTrack?.release()
+                audioTrack = null
+                speakingMessageId = null
+            }
+        }
+    }
+
+    fun stopSpeaking() {
+        ttsJob?.cancel()
+        ttsJob = null
+        audioTrack?.stop()
+        audioTrack?.release()
+        audioTrack = null
+        speakingMessageId = null
+    }
+
+    /** 点赞/点踩，重复点击同向则取消评价 */
+    fun react(messageId: String, delta: Int) {
+        val current = reactions[messageId] ?: 0
+        reactions = reactions + (messageId to if (current == delta) 0 else delta)
     }
 
     fun send() {

@@ -5,6 +5,7 @@ import com.shaniuchat.android.core.prefs.SettingsStore
 import com.shaniuchat.android.data.local.ChatDatabase
 import com.shaniuchat.android.data.remote.AnthropicApi
 import com.shaniuchat.android.data.remote.ModelsApi
+import com.shaniuchat.android.data.remote.TtsApi
 import com.shaniuchat.android.data.repo.ChatRepository
 import com.shaniuchat.android.data.repo.MessageRepository
 
@@ -33,6 +34,9 @@ object AppGraph {
     lateinit var anthropicApi: AnthropicApi
         private set
 
+    lateinit var ttsApi: TtsApi
+        private set
+
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
@@ -42,6 +46,7 @@ object AppGraph {
         chatRepository = ChatRepository(db)
         messageRepository = MessageRepository(db)
         anthropicApi = AnthropicApi()
+        ttsApi = TtsApi()
         initialized = true
     }
 }
