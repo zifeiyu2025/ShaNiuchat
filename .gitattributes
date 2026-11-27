@@ -1,0 +1,22 @@
+# 统一换行符，避免 Windows 本地与 Linux CI 不一致
+* text=auto eol=lf
+
+# Gradle wrapper 必须是 LF，否则 Linux 上执行报 bad interpreter
+gradlew text eol=lf
+
+# Windows 批处理必须是 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制文件不做换行转换
+*.jar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.apk binary
+*.aab binary

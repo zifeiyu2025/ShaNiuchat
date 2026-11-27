@@ -1,0 +1,30 @@
+# ── 密钥与本地配置（绝不入库）──
+testAPI.txt
+.env
+.env.*
+local.properties
+*.keystore
+*.jks
+keystore.properties
+
+# ── 官方 APK 参照物（版权 + 体积）──
+apk/
+
+# ── Android / Gradle 构建产物 ──
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.iml
+.idea/
+.kotlin/
+
+# ── OS / 编辑器 / 日志 ──
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
