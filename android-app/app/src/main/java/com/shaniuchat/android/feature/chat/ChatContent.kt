@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,9 @@ import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
+import com.shaniuchat.android.design.theme.LocalIsDarkTheme
 import com.shaniuchat.android.domain.markdown.MarkdownParser
+import com.shaniuchat.android.domain.markdown.MermaidRenderer
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
@@ -83,6 +86,12 @@ fun ChatContent(
     val messages = viewModel.messages
     val listState = rememberLazyListState()
     val context = LocalContext.current
+
+    // Mermaid 渲染器：内部持有一个离屏 WebView，随对话页销毁而释放
+    val mermaidRenderer = remember { MermaidRenderer(context) }
+    DisposableEffect(Unit) {
+        onDispose { mermaidRenderer.release() }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
@@ -138,6 +147,7 @@ fun ChatContent(
                             onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
                             versions = message.parentId?.let { viewModel.branchMap[it] } ?: emptyList(),
                             onSelectBranch = viewModel::selectBranch,
+                            mermaidRenderer = mermaidRenderer,
                         )
                     }
                 }
@@ -217,6 +227,7 @@ private fun AssistantReply(
     onSpeak: (AssistantMessage) -> Unit,
     onShare: (AssistantMessage) -> Unit,
     onSelectBranch: (String, String) -> Unit,
+    mermaidRenderer: MermaidRenderer? = null,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -273,6 +284,9 @@ private fun AssistantReply(
                             blocks = blocks,
                             onCopyCode = onCopyText,
                             onCitationClick = { onCitationClick() },
+                            mermaidRenderer = mermaidRenderer,
+                            dark = LocalIsDarkTheme.current,
+                            loading = message.status == ReplyStatus.STREAMING,
                         )
                     }
                 }

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShaNiuchat Mermaid Renderer</title>
+<style>
+  html,body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+  }
+  #host { display: inline-block; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script src="mermaid.min.js"></script>
+<script>
+/**
+ * Mermaid 离屏渲染器。
+ *
+ * 与官方 App 的机制保持一致：Mermaid 出 SVG → 画到 Canvas → 导出 PNG dataURL，
+ * 通过 JS 桥回传原生，原生侧用 Bitmap 展示（不把 WebView 塞进对话流）。
+ *
+ * 官方对应文件：assets/generator.html + assets/generator.js，
+ * 桥方法名为 AndroidBridge.onImageRendered / onImageRenderFailed。
+ */
+(function () {
+  'use strict';
+
+  var seq = 0;
+  /** 渲染队列：Mermaid 的全局配置要求串行执行 */
+  var queue = Promise.resolve();
+
+  function postError(id, message) {
+    if (window.AndroidBridge && window.AndroidBridge.onImageRenderFailed) {
+      window.AndroidBridge.onImageRenderFailed(id, String(message || 'UNKNOWN_ERROR'));
+    }
+  }
+
+  function postOk(id, dataUrl, width, height) {
+    if (window.AndroidBridge && window.AndroidBridge.onImageRendered) {
+      window.AndroidBridge.onImageRendered(id, dataUrl, width, height);
+    }
+  }
+
+  /** 与 chat-demo 一致：转义 img 标签，避免 Mermaid 的 htmlLabels 注入外部图片。 */
+  function sanitize(code) {
+    return String(code).replace(/<((?:img|image)\s+)/gi, '&lt;$1');
+  }
+
+  /**
+   * 清洗 SVG，使其成为合法的 XML。
+   *
+   * 直接照搬官方 `vendors.js` 中 module 8411 的 `_()` 函数：
+   * Mermaid 输出的标签文本里可能带 `<br>`（未自闭合）等非法 XML，
+   * 直接塞进 data URI 会让浏览器拒绝解析（表现为 IMAGE_LOAD_ERROR）。
+   */
+  var TRANSFORM_RE = /transform:\s?(translate\(-?[\d.]+(px)?,\s?-?[\d.]+(px)?\))?\s*(scale\(-?[\d.]+?\))?;?/;
+
+  function sanitizeSvg(svg) {
+    var out = svg;
+    if (!/^<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(out)) {
+      out = out.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    if (!/^<svg[^>]+"http:\/\/www\.w3\.org\/1999\/xlink"/.test(out)) {
+      out = out.replace(/^<svg/, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+    }
+    if (!/^<svg[^>]+"http:\/\/www\.w3\.org\/1999\/xhtml"/.test(out)) {
+      out = out.replace(/^<svg/, '<svg xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    }
+    out = out
+      .split('<br>').join('<br/>')
+      .replace(/<img([^>]*)>/g, '<img $1 />')
+      .replace(/&nbsp;/g, '&#160;')
+      .replace(/&copy;/g, '&#169;')
+      .replace(/&reg;/g, '&#174;')
+      .replace(/&trade;/g, '&#8482;')
+      .replace(/&mdash;/g, '&#8212;')
+      .replace(/&ndash;/g, '&#8211;')
+      .replace(/&hellip;/g, '&#8230;')
+      .replace(/&bull;/g, '&#8226;')
+      .replace(/&euro;/g, '&#8364;')
+      .replace(/&pound;/g, '&#163;')
+      .replace(/&yen;/g, '&#165;')
+      .replace(/&cent;/g, '&#162;')
+      .replace(/\s*aria-roledescription="[^"]*"/g, '')
+      .replace(/\s*role="[^"]*"/g, '');
+    out = out.replace(TRANSFORM_RE, '');
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + out;
+  }
+
+  /**
+   * 用 DOMParser 重解析并写死宽高。
+   *
+   * 官方 module 8411 的 `A()`：SVG 必须带确定的 width/height，
+   * 否则作为图片加载时尺寸不确定，浏览器会拒绝解码。
+   */
+  function withExplicitSize(svg, width, height) {
+    var doc = new DOMParser().parseFromString(svg, 'text/xml');
+    var root = doc.getElementsByTagName('svg');
+    for (var i = 0; i < root.length; i++) {
+      root[i].setAttribute('width', width + 'px');
+      root[i].setAttribute('height', height + 'px');
+    }
+    return doc.children[0].outerHTML;
+  }
+
+  /**
+   * 把 SVG 画到 canvas 并导出 PNG。
+   *
+   * Mermaid 默认用 foreignObject 承载节点文字，而 Chrome 在
+   * SVG → Image → Canvas 这条路径上会丢弃 foreignObject。
+   * 解决办法是开启 htmlLabels:false，让 Mermaid 生成原生 <text> 节点，
+   * 这样文字会作为 SVG 图形被一同光栅化（已在模拟器上用像素占比实测验证）。
+   */
+  function svgToPng(svg, scale) {
+    return new Promise(function (resolve, reject) {
+      var box = document.createElement('div');
+      box.innerHTML = svg;
+      var svgEl = box.querySelector('svg');
+      if (!svgEl) {
+        reject(new Error('NO_SVG_ELEMENT_FOUND'));
+        return;
+      }
+      var vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+      var vbW = vb && vb.width ? vb.width : svgEl.clientWidth || 300;
+      var vbH = vb && vb.height ? vb.height : svgEl.clientHeight || 200;
+      var w = Math.max(1, Math.ceil(vbW));
+      var h = Math.max(1, Math.ceil(vbH));
+      var W = Math.max(1, Math.ceil(w * scale));
+      var H = Math.max(1, Math.ceil(h * scale));
+
+      var canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('CREATE_CANVAS_CONTEXT_FAILED'));
+        return;
+      }
+      // 透明底：PNG 直接叠在对话页背景上
+      ctx.clearRect(0, 0, W, H);
+
+      // 清洗并写死宽高后再作为图片加载
+      var cleaned = sanitizeSvg(svg);
+      var sized = withExplicitSize(cleaned, W, H);
+
+      var img = new Image();
+      img.onload = function () {
+        try {
+          ctx.drawImage(img, 0, 0, W, H);
+          var url = canvas.toDataURL('image/png');
+          resolve({ url: url, width: w, height: h });
+        } catch (e) {
+          reject(e);
+        }
+      };
+      img.onerror = function () {
+        reject(new Error('IMAGE_LOAD_ERROR'));
+      };
+      img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(sized)));
+    });
+  }
+
+  /**
+   * 渲染入口，由原生侧调用。
+   *
+   * @param id      请求 id，原生侧用它把回调对应回自己的请求
+   * @param code    Mermaid 源码
+   * @param dark    是否深色主题
+   * @param scale   光栅化倍率（原生侧传设备密度相关值）
+   */
+  window.renderMermaid = function (payload) {
+    if (!payload) {
+      return;
+    }
+    var id = payload.id;
+    var code = payload.code;
+    var dark = payload.dark;
+    var scale = payload.scale;
+    // Mermaid 的 initialize/render 是全局单例语义，必须串行执行；
+    // 这里用链式队列而不是直接拒绝，官方 App 同样是排队渲染。
+    queue = queue.then(function () {
+      return renderOne(id, code, dark, scale);
+    });
+    return queue;
+  };
+
+  function renderOne(id, code, dark, scale) {
+    // mermaid.initialize() 是同步的（返回 undefined），不能把返回值接到 Promise 链上
+    var chain = Promise.resolve();
+    try {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? 'dark' : 'default',
+        securityLevel: 'strict',
+        suppressErrorRendering: true,
+        // 关键：不用 foreignObject，保证文字能被 SVG→Canvas 光栅化
+        flowchart: { htmlLabels: false },
+        sequence: { htmlLabels: false },
+        class: { htmlLabels: false },
+        state: { htmlLabels: false },
+        er: { htmlLabels: false },
+        gantt: { useWidth: false },
+      });
+    } catch (e) {
+      chain = Promise.reject(e);
+    }
+
+    return chain
+      .then(function () {
+        return mermaid.render('mermaid-render-' + (seq++), sanitize(code));
+      })
+      .then(function (res) {
+        return svgToPng(res.svg, scale || 2);
+      })
+      .then(function (out) {
+        postOk(id, out.url, out.width, out.height);
+      })
+      .catch(function (err) {
+        var msg = '';
+        try {
+          msg = (err && err.message) ? err.message : String(err);
+          if (err && err.str) msg += ' | ' + err.str;
+        } catch (e) {
+          msg = 'RENDER_FAILED';
+        }
+        postError(id, msg || 'RENDER_FAILED');
+      });
+  }
+
+  window.mermaidReady = true;
+})();
+</script>
+</body>
+</html>

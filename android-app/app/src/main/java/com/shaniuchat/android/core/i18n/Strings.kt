@@ -40,6 +40,13 @@ interface Strings {
     val unknownError: String
     val commonNetworkErrorToast: String
 
+    // Mermaid 图表
+    val mermaidSwitchPreview: String
+    val mermaidSwitchCode: String
+    val mermaidInlineLoading: String
+    val mermaidInlineFail: String
+    val mermaidInlineEmpty: String
+
     // 设置页
     val settingDialogAsideGeneralOptionLabel: String
     val settingDialogAsideDataOptionLabel: String
@@ -131,6 +138,12 @@ object ZhStrings : Strings {
     override val unknownError = "未知错误"
     override val commonNetworkErrorToast = "网络异常，请检查你的网络状况"
 
+    override val mermaidSwitchPreview = "图表"
+    override val mermaidSwitchCode = "代码"
+    override val mermaidInlineLoading = "图表生成中..."
+    override val mermaidInlineFail = "渲染失败"
+    override val mermaidInlineEmpty = "图表为空"
+
     override val settingDialogAsideGeneralOptionLabel = "通用设置"
     override val settingDialogAsideDataOptionLabel = "数据管理"
     override val settingsGroupAccount = "账户"
@@ -211,6 +224,12 @@ object EnStrings : Strings {
     override val copyFailed = "Copy failed. Long-press or select the text to copy it."
     override val unknownError = "Unknown error"
     override val commonNetworkErrorToast = "Network error. Please check your connection."
+
+    override val mermaidSwitchPreview = "Diagram"
+    override val mermaidSwitchCode = "Code"
+    override val mermaidInlineLoading = "Rendering diagram..."
+    override val mermaidInlineFail = "Rendering failed."
+    override val mermaidInlineEmpty = "This diagram is empty."
 
     override val settingDialogAsideGeneralOptionLabel = "General"
     override val settingDialogAsideDataOptionLabel = "Data"

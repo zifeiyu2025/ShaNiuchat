@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -39,6 +40,15 @@ fun ChatTheme(
     CompositionLocalProvider(
         LocalChatColors provides colors,
         LocalChatTypography provides DefaultChatTypography,
+        LocalIsDarkTheme provides darkTheme,
         content = content,
     )
 }
+
+/**
+ * 当前是否为深色主题。
+ *
+ * Mermaid 需要按主题选择 `dark` / `default` 渲染配置，
+ * 因此单独提供一个 CompositionLocal，而不是让调用方去比对色值。
+ */
+val LocalIsDarkTheme = staticCompositionLocalOf { false }

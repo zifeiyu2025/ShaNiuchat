@@ -56,6 +56,7 @@ import com.shaniuchat.android.domain.markdown.MdAlign
 import com.shaniuchat.android.domain.markdown.MdBlock
 import com.shaniuchat.android.domain.markdown.MdInline
 import com.shaniuchat.android.domain.markdown.MdListItem
+import com.shaniuchat.android.domain.markdown.MermaidRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,6 +78,9 @@ fun MarkdownView(
     onLinkClick: (String) -> Unit = {},
     onCitationClick: (Int) -> Unit = {},
     onCopyCode: (String) -> Unit = {},
+    mermaidRenderer: MermaidRenderer? = null,
+    dark: Boolean = false,
+    loading: Boolean = false,
 ) {
     if (blocks.isEmpty()) return
     Column(modifier.fillMaxWidth()) {
@@ -91,6 +95,9 @@ fun MarkdownView(
                 onLinkClick = onLinkClick,
                 onCitationClick = onCitationClick,
                 onCopyCode = onCopyCode,
+                mermaidRenderer = mermaidRenderer,
+                dark = dark,
+                loading = loading,
             )
         }
     }
@@ -104,6 +111,9 @@ private fun BlockView(
     onLinkClick: (String) -> Unit,
     onCitationClick: (Int) -> Unit,
     onCopyCode: (String) -> Unit,
+    mermaidRenderer: MermaidRenderer? = null,
+    dark: Boolean = false,
+    loading: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     when (block) {
@@ -121,7 +131,13 @@ private fun BlockView(
             }
         }
 
-        is MdBlock.CodeBlock -> CodeBlockView(block, onCopyCode)
+        is MdBlock.CodeBlock -> CodeBlockView(
+            block = block,
+            onCopyCode = onCopyCode,
+            mermaidRenderer = mermaidRenderer,
+            dark = dark,
+            loading = loading,
+        )
 
         is MdBlock.Quote -> {
             Row(Modifier.fillMaxWidth()) {
@@ -135,7 +151,10 @@ private fun BlockView(
                 Spacer(Modifier.width(ChatDimens.spaceSm))
                 Column(Modifier.weight(1f)) {
                     block.blocks.forEach { inner ->
-                        BlockView(inner, textColor, textSize, onLinkClick, onCitationClick, onCopyCode)
+                        BlockView(
+                            inner, textColor, textSize, onLinkClick, onCitationClick, onCopyCode,
+                            mermaidRenderer, dark, loading,
+                        )
                     }
                 }
             }
@@ -149,6 +168,10 @@ private fun BlockView(
             textSize = textSize,
             onLinkClick = onLinkClick,
             onCitationClick = onCitationClick,
+            onCopyCode = onCopyCode,
+            mermaidRenderer = mermaidRenderer,
+            dark = dark,
+            loading = loading,
         )
 
         is MdBlock.OrderedList -> ListView(
@@ -159,6 +182,10 @@ private fun BlockView(
             textSize = textSize,
             onLinkClick = onLinkClick,
             onCitationClick = onCitationClick,
+            onCopyCode = onCopyCode,
+            mermaidRenderer = mermaidRenderer,
+            dark = dark,
+            loading = loading,
         )
 
         is MdBlock.Table -> TableView(block)
@@ -343,7 +370,25 @@ private fun headingStyle(
 // ── 代码块 ──
 
 @Composable
-private fun CodeBlockView(block: MdBlock.CodeBlock, onCopyCode: (String) -> Unit) {
+private fun CodeBlockView(
+    block: MdBlock.CodeBlock,
+    onCopyCode: (String) -> Unit,
+    mermaidRenderer: MermaidRenderer? = null,
+    dark: Boolean = false,
+    loading: Boolean = false,
+) {
+    // mermaid 代码块单独走图表渲染（官方 App 同款形态）
+    if (block.info.equals("mermaid", ignoreCase = true) && mermaidRenderer != null) {
+        MermaidCodeBlock(
+            code = block.code,
+            loading = loading,
+            renderer = mermaidRenderer,
+            dark = dark,
+            onCopyCode = onCopyCode,
+        )
+        return
+    }
+
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     val scroll = rememberScrollState()
@@ -427,6 +472,10 @@ private fun ListView(
     textSize: androidx.compose.ui.unit.TextUnit,
     onLinkClick: (String) -> Unit,
     onCitationClick: (Int) -> Unit,
+    onCopyCode: (String) -> Unit,
+    mermaidRenderer: MermaidRenderer? = null,
+    dark: Boolean = false,
+    loading: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     Column(Modifier.fillMaxWidth()) {
@@ -460,7 +509,10 @@ private fun ListView(
                 Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
                     item.blocks.forEach { inner ->
-                        BlockView(inner, textColor, textSize, onLinkClick, onCitationClick) { }
+                        BlockView(
+                            inner, textColor, textSize, onLinkClick, onCitationClick, onCopyCode,
+                            mermaidRenderer, dark, loading,
+                        )
                     }
                 }
             }
