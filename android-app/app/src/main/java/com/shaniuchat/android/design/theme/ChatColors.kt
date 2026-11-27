@@ -223,7 +223,8 @@ val DarkChatColors = ChatColors(
     menu = AppDarkCardHigh,
     tooltipBg = Color(0xFF383838),
     toastBg = Color(0xFF383838),
-    sidebarFill = AppDarkBg,
+    // 官方侧边栏用比主背景更暗的一层（#0F0F0F vs #1E1E1E）形成层次
+    sidebarFill = Color(0xFF0F0F0F),
     sidebarNavItemActiveAccent = AppDarkCardHigh,
     sidebarNavItemHover = AppDarkCard,
 

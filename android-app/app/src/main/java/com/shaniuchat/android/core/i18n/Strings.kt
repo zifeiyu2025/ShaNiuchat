@@ -68,8 +68,27 @@ interface Strings {
     /** @param message 服务端或网络返回的错误描述 */
     fun apiKeyVerificationFailed(message: String): String
 
+    // 会话列表
+    val sessionEmptyTitle: String
+    val sessionEmptyDescription: String
+    val searchHint: String
+    val newChat: String
+    val untitledSession: String
+    val renameSession: String
+    val renameSessionTitle: String
+    val pinSession: String
+    val unpinSession: String
+    val deleteSession: String
+    val sessionDeleteMessage: String
+    val sessionDeleteConfirm: String
+    val groupToday: String
+    val groupYesterday: String
+    val groupLast7Days: String
+    val groupLast30Days: String
+
     // 欢迎页
     val welcomeMessageChat250808: String
+    val chatInputPlaceholder: String
     val contentCaveat: String
 
     // 提示
@@ -120,7 +139,25 @@ object ZhStrings : Strings {
     override val apiKeySaved = "API Key 已保存"
     override fun apiKeyVerificationFailed(message: String) = "校验失败：$message"
 
+    override val sessionEmptyTitle = "暂无对话"
+    override val sessionEmptyDescription = "你与 DeepSeek 的对话\n将展示在这里"
+    override val searchHint = "搜索对话内容..."
+    override val newChat = "开启新对话"
+    override val untitledSession = "新对话"
+    override val renameSession = "重命名"
+    override val renameSessionTitle = "重命名对话"
+    override val pinSession = "置顶"
+    override val unpinSession = "取消置顶"
+    override val deleteSession = "删除"
+    override val sessionDeleteMessage = "删除后，该对话将不可恢复"
+    override val sessionDeleteConfirm = "删除该对话"
+    override val groupToday = "今天"
+    override val groupYesterday = "昨天"
+    override val groupLast7Days = "7 天内"
+    override val groupLast30Days = "30 天内"
+
     override val welcomeMessageChat250808 = "嗨！今天想聊些什么？"
+    override val chatInputPlaceholder = "发消息"
     override val contentCaveat = "内容由 AI 生成，请仔细甄别"
 
     override val apiKeyInvalidRetry = "API Key 无效，请更换后重试"
@@ -170,7 +207,25 @@ object EnStrings : Strings {
     override val apiKeySaved = "API key saved"
     override fun apiKeyVerificationFailed(message: String) = "Verification failed: $message"
 
+    override val sessionEmptyTitle = "No conversations yet"
+    override val sessionEmptyDescription = "Your chats with DeepSeek\nwill appear here"
+    override val searchHint = "Search chats..."
+    override val newChat = "New chat"
+    override val untitledSession = "New chat"
+    override val renameSession = "Rename"
+    override val renameSessionTitle = "Rename chat"
+    override val pinSession = "Pin"
+    override val unpinSession = "Unpin"
+    override val deleteSession = "Delete"
+    override val sessionDeleteMessage = "This chat cannot be restored after deletion."
+    override val sessionDeleteConfirm = "Delete chat"
+    override val groupToday = "Today"
+    override val groupYesterday = "Yesterday"
+    override val groupLast7Days = "Previous 7 days"
+    override val groupLast30Days = "Previous 30 days"
+
     override val welcomeMessageChat250808 = "Hi! What would you like to chat about?"
+    override val chatInputPlaceholder = "Message"
     override val contentCaveat = "Content is AI-generated. Please verify important information."
 
     override val apiKeyInvalidRetry = "Invalid API key. Please change it and try again."

@@ -17,8 +17,8 @@ import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.stringsFor
 import com.shaniuchat.android.design.theme.ChatTheme
 import com.shaniuchat.android.design.theme.ThemeMode
+import com.shaniuchat.android.feature.chat.HomeScreen
 import com.shaniuchat.android.feature.settings.SettingsScreen
-import com.shaniuchat.android.feature.welcome.WelcomeScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -67,7 +67,7 @@ private fun AppRoot(hasApiKey: Boolean) {
 
     when (route) {
         Route.SETTINGS -> SettingsScreen(onBack = { route = Route.WELCOME })
-        else -> WelcomeScreen(
+        else -> HomeScreen(
             hasApiKey = hasApiKey,
             onOpenSettings = { route = Route.SETTINGS },
         )

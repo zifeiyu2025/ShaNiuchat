@@ -2,13 +2,15 @@ package com.shaniuchat.android.core
 
 import android.content.Context
 import com.shaniuchat.android.core.prefs.SettingsStore
+import com.shaniuchat.android.data.local.ChatDatabase
 import com.shaniuchat.android.data.remote.ModelsApi
+import com.shaniuchat.android.data.repo.ChatRepository
 
 /**
  * 进程级依赖容器。
  *
- * P1 阶段依赖数量少（设置存储 + 一个 API），手写容器比引入 DI 框架更轻；
- * P2 起若依赖图变复杂，再评估迁移到 Hilt。
+ * 依赖数量仍在可控范围（设置、数据库、网络），手写容器比引入 DI 框架更轻；
+ * 若后续依赖图显著变复杂，再评估迁移到 Hilt。
  */
 object AppGraph {
 
@@ -20,11 +22,15 @@ object AppGraph {
     lateinit var modelsApi: ModelsApi
         private set
 
+    lateinit var chatRepository: ChatRepository
+        private set
+
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
         settingsStore = SettingsStore(app)
         modelsApi = ModelsApi()
+        chatRepository = ChatRepository(ChatDatabase.build(app))
         initialized = true
     }
 }
