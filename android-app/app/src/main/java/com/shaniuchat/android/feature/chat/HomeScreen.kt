@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -76,6 +77,7 @@ fun HomeScreen(
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val settings by AppGraph.settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val current = sessions.firstOrNull { it.id == viewModel.currentSessionId }
@@ -118,6 +120,7 @@ fun HomeScreen(
                 ChatContent(
                     viewModel = chatViewModel,
                     onCopyText = { toast.show(strings.copied) },
+                    onOpenUrl = { url -> openUrl(context, url) },
                 )
             }
         }
@@ -291,3 +294,14 @@ private fun ColumnScope.WelcomeContent(
     }
 }
 
+
+/** 用系统浏览器打开链接 */
+private fun openUrl(context: android.content.Context, url: String) {
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_VIEW,
+        android.net.Uri.parse(url),
+    ).apply {
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}

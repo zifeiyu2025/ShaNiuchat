@@ -14,6 +14,7 @@
         android:theme="@style/Theme.ShaNiuchat"
         android:enableOnBackInvokedCallback="true">
 
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

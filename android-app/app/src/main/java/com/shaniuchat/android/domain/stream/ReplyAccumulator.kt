@@ -2,6 +2,7 @@ package com.shaniuchat.android.domain.stream
 
 import com.shaniuchat.android.data.remote.Delta
 import com.shaniuchat.android.data.remote.StreamEvent
+import com.shaniuchat.android.domain.markdown.CitationMarks
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyError
@@ -51,7 +52,7 @@ object ReplyAccumulator {
 
             is StreamEvent.ContentBlockDelta -> {
                 val index = blockIndexes[event.index] ?: return next
-                replyWithBlock(next, index) { block -> mergeDelta(block, event.delta) }
+                replyWithBlock(next, index) { block -> mergeDelta(block, event.delta, next) }
             }
 
             is StreamEvent.ContentBlockStop -> {
@@ -101,7 +102,7 @@ object ReplyAccumulator {
         return reply.copy(status = status, error = error, blocks = blocks)
     }
 
-    private fun mergeDelta(block: ReplyBlock, delta: Delta): ReplyBlock = when {
+    private fun mergeDelta(block: ReplyBlock, delta: Delta, reply: AssistantMessage): ReplyBlock = when {
         block is ReplyBlock.Text && delta is Delta.Text ->
             block.copy(text = block.text + delta.text)
 
@@ -111,8 +112,17 @@ object ReplyAccumulator {
         block is ReplyBlock.Thinking && delta is Delta.Signature ->
             block.copy(signature = (block.signature ?: "") + delta.signature)
 
-        block is ReplyBlock.Text && delta is Delta.Citations ->
-            block.copy(citations = block.citations + delta.citation)
+        // 服务端单独下发引用角标事件时，角标位置由事件到达点决定：
+        // 在当前文本末尾插入占位标记，渲染时再转成角标
+        block is ReplyBlock.Text && delta is Delta.Citations -> {
+            val citationIndex = reply.blocks.sumOf {
+                (it as? ReplyBlock.Text)?.citations?.size ?: 0
+            } + 1
+            block.copy(
+                citations = block.citations + delta.citation,
+                text = CitationMarks.append(block.text, citationIndex),
+            )
+        }
 
         else -> block
     }
@@ -130,7 +140,8 @@ object ReplyAccumulator {
         return reply.copy(blocks = blocks)
     }
 
-    /** 回复里所有文本拼接，用于复制与判断是否有内容 */
+    /** 回复里所有文本拼接（剔除角标标记），用于复制与判断是否有内容 */
     fun textOf(reply: AssistantMessage): String =
-        reply.blocks.filterIsInstance<ReplyBlock.Text>().joinToString("") { it.text }
+        reply.blocks.filterIsInstance<ReplyBlock.Text>()
+            .joinToString("") { CitationMarks.strip(it.text) }
 }

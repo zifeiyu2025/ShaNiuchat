@@ -1,5 +1,6 @@
 package com.shaniuchat.android.feature.chat.markdown
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,18 +21,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.ClickableText
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaniuchat.android.core.i18n.LocalStrings
@@ -40,10 +51,13 @@ import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatColors
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
+import com.shaniuchat.android.domain.markdown.LatexRenderer
 import com.shaniuchat.android.domain.markdown.MdAlign
 import com.shaniuchat.android.domain.markdown.MdBlock
 import com.shaniuchat.android.domain.markdown.MdInline
 import com.shaniuchat.android.domain.markdown.MdListItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Markdown 渲染。
@@ -260,14 +274,16 @@ private fun buildInline(
 
                 is MdInline.Citation -> {
                     val start = builder.length
+                    // 官方角标：纯数字、小号、上标，不带方括号
                     builder.pushStyle(
                         SpanStyle(
                             color = colors.brandText,
                             fontSize = 11.sp,
+                            baselineShift = BaselineShift.Superscript,
                             background = colors.markdownTag,
                         ),
                     )
-                    builder.append("[${node.index}]")
+                    builder.append(node.index.toString())
                     builder.pop()
                     citations += (start until builder.length) to node.index
                 }
@@ -400,26 +416,31 @@ private fun ListView(
         items.forEachIndexed { index, item ->
             if (index > 0) Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
-                // 标记列
-                Box(Modifier.width(24.dp), contentAlignment = Alignment.TopStart) {
+                // 标记列：行高必须与正文一致，否则标记会因基线偏移而单独占一行
+                Box(Modifier.width(18.dp), contentAlignment = Alignment.TopStart) {
+                    val markerStyle = TextStyle(
+                        color = colors.labelSecondary,
+                        fontSize = 16.sp,
+                        lineHeight = 26.sp,
+                    )
                     when {
                         item.task != null -> BasicText(
                             text = if (item.task) "☑" else "☐",
-                            style = TextStyle(color = colors.labelSecondary, fontSize = 15.sp),
+                            style = markerStyle.copy(fontSize = 15.sp),
                         )
 
                         ordered -> BasicText(
                             text = "${start + index}.",
-                            style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
+                            style = markerStyle,
                         )
 
                         else -> BasicText(
                             text = "•",
-                            style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
+                            style = markerStyle,
                         )
                     }
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
                     item.blocks.forEach { inner ->
                         BlockView(inner, onLinkClick, onCitationClick) { }
@@ -498,23 +519,44 @@ private fun TableCell(
 @Composable
 private fun MathView(latex: String) {
     val colors = LocalChatColors.current
-    // 公式光栅化（JLatexMath）尚未接入，先以等宽原文呈现，
-    // 保证信息不丢失，后续替换为渲染结果时不影响布局。
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(ChatDimens.radiusSm))
-            .background(colors.markdownCodeBlock)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        BasicText(
-            text = latex,
-            style = TextStyle(
-                color = colors.chatBodyText,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
-                fontFamily = FontFamily.Monospace,
-            ),
+    val density = LocalDensity.current
+    val fontPx = with(density) { 17.sp.toPx() }
+
+    var bitmap by remember(latex, fontPx) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(latex, fontPx) {
+        val rendered = withContext(Dispatchers.Default) {
+            LatexRenderer.render(latex, fontPx, colors.chatBodyText.toArgb())
+        }
+        // 位图必须按设备密度标注，否则在 3x 屏上会显示成三分之一大小
+        rendered?.density = (density.density * 160).toInt()
+        bitmap = rendered
+    }
+
+    val image = bitmap
+    if (image != null) {
+        Image(
+            bitmap = image.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
+    } else {
+        // 公式未闭合或语法非法：回退为原文，保证信息不丢失
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(ChatDimens.radiusSm))
+                .background(colors.markdownCodeBlock)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            BasicText(
+                text = latex,
+                style = TextStyle(
+                    color = colors.chatBodyText,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    fontFamily = FontFamily.Monospace,
+                ),
+            )
+        }
     }
 }

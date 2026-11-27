@@ -26,7 +26,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +48,11 @@ import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
+import com.shaniuchat.android.domain.model.SearchItem
 import com.shaniuchat.android.domain.model.UserMessage
 import com.shaniuchat.android.feature.chat.markdown.MarkdownView
+import com.shaniuchat.android.feature.chat.search.SearchSourcePill
+import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
 
 /**
  * 对话内容区。
@@ -60,11 +66,24 @@ fun ChatContent(
     viewModel: ChatViewModel,
     modifier: Modifier = Modifier,
     onCopyText: (String) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     val messages = viewModel.messages
     val listState = rememberLazyListState()
+
+    // 来源面板：胶囊与引用角标都唤起它
+    var sourceItems by remember { mutableStateOf<List<SearchItem>?>(null) }
+    val allSources = remember(messages) {
+        messages.flatMap { message ->
+            (message as? AssistantMessage)
+                ?.blocks
+                ?.filterIsInstance<ReplyBlock.WebSearchResult>()
+                ?.flatMap { it.items }
+                ?: emptyList()
+        }
+    }
 
     // 流式过程中跟随到底部：末尾追加一个锚点 item，滚动到它即真正到底
     LaunchedEffect(messages.size, messages.lastOrNull()?.let { lastLength(it) }) {
@@ -95,12 +114,26 @@ fun ChatContent(
                             message = message,
                             onRegenerate = { viewModel.regenerate(message.id) },
                             onCopyText = onCopyText,
+                            onOpenSources = { sourceItems = it },
+                            onCitationClick = { sourceItems = allSources },
                         )
                     }
                 }
                 // 底部锚点，用于把列表滚到真正的末尾
                 item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
             }
+        }
+
+        sourceItems?.let { items ->
+            SearchSourceSheet(
+                title = strings.sourceTitle,
+                items = items,
+                onDismiss = { sourceItems = null },
+                onOpen = { item ->
+                    sourceItems = null
+                    onOpenUrl(item.url)
+                },
+            )
         }
 
         ComposerBar(
@@ -149,17 +182,44 @@ private fun AssistantReply(
     message: AssistantMessage,
     onRegenerate: () -> Unit,
     onCopyText: (String) -> Unit,
+    onOpenSources: (List<SearchItem>) -> Unit,
+    onCitationClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
 
-    Column(Modifier.fillMaxWidth()) {
+    val searchItems = remember(message) {
+        message.blocks.filterIsInstance<ReplyBlock.WebSearchResult>().flatMap { it.items }
+    }
+
+    // 服务端会把同一段正文**分块下发**（块尾往往停在引用角标等事件处）。
+    // 若逐块独立解析 Markdown，块尾的「。」之类会被当成独立段落单独成行，
+    // 因此先把连续的文本块合并，再整体作为一份 Markdown 渲染。
+    val units = remember(message) {
+        val result = mutableListOf<Any>()
+        val buffer = StringBuilder()
         message.blocks.forEach { block ->
-            when (block) {
+            if (block is ReplyBlock.Text) {
+                buffer.append(block.text)
+            } else {
+                if (buffer.isNotEmpty()) {
+                    result.add(buffer.toString())
+                    buffer.clear()
+                }
+                result.add(block)
+            }
+        }
+        if (buffer.isNotEmpty()) result.add(buffer.toString())
+        result
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        units.forEach { unit ->
+            when (unit) {
                 is ReplyBlock.Thinking -> {
-                    if (block.thinking.isNotBlank()) {
-                        val seconds = if (block.endedAt != null) {
-                            ((block.endedAt - block.startedAt) / 1000).coerceAtLeast(1)
+                    if (unit.thinking.isNotBlank()) {
+                        val seconds = if (unit.endedAt != null) {
+                            ((unit.endedAt - unit.startedAt) / 1000).coerceAtLeast(1)
                         } else {
                             null
                         }
@@ -171,22 +231,20 @@ private fun AssistantReply(
                     }
                 }
 
-                is ReplyBlock.Text -> {
-                    if (block.text.isNotEmpty()) {
+                is String -> {
+                    if (unit.isNotEmpty()) {
                         // 流式期间每 80ms 刷新一次，解析成本可接受
-                        val blocks = remember(block.text) { MarkdownParser.parse(block.text) }
+                        val blocks = remember(unit) { MarkdownParser.parse(unit) }
                         MarkdownView(
                             blocks = blocks,
                             onCopyCode = onCopyText,
+                            onCitationClick = { onCitationClick() },
                         )
                     }
                 }
 
-                is ReplyBlock.WebSearchResult, is ReplyBlock.WebFetchResult -> {
-                    // P4.1 接入搜索过程卡片
-                }
-
-                is ReplyBlock.ServerToolUse -> Unit
+                // 来源胶囊统一贴在回复末尾（官方形态），不在此处渲染
+                else -> Unit
             }
         }
 
@@ -203,6 +261,18 @@ private fun AssistantReply(
             BasicText(
                 text = error.message.ifBlank { strings.commonNetworkErrorToast },
                 style = TextStyle(color = colors.stateErrorPrimary, fontSize = 13.sp),
+            )
+        }
+
+        if (searchItems.isNotEmpty() &&
+            (message.status == ReplyStatus.DONE || message.status == ReplyStatus.STOPPED)
+        ) {
+            Spacer(Modifier.height(12.dp))
+            SearchSourcePill(
+                count = searchItems.size,
+                iconUrls = searchItems.mapNotNull { it.siteIcon },
+                label = "${searchItems.size} ${strings.sourceWebPages}",
+                onClick = { onOpenSources(searchItems) },
             )
         }
 

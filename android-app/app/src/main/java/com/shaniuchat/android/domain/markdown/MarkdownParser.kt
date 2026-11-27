@@ -29,6 +29,7 @@ object MarkdownParser {
     private val TASK = Regex("^\\[( |x|X)\\][ \\t]+(.*)$")
     private val TABLE_SEP = Regex("^\\s{0,3}\\|?[ \\t]*:?-{1,}:?[ \\t]*(\\|[ \\t]*:?-{1,}:?[ \\t]*)*\\|?\\s*$")
     private val CITATION = Regex("^\\[citation:(\\d+)]")
+    private val CITATION_MARK = Regex("^\\[\\[cite:(\\d+)]]")
     private val MATH_FENCE = Regex("^\\s{0,3}\\$\\$[ \\t]*(.*)$")
     private val BR_TAG = Regex("^<br\\s*/?>", RegexOption.IGNORE_CASE)
 
@@ -380,7 +381,9 @@ object MarkdownParser {
                 }
 
                 c == '[' -> {
-                    val citation = CITATION.find(text.substring(i))
+                    // 客户端插入的角标标记优先，其次是正文自带的 [citation:N]
+                    val mark = CITATION_MARK.find(text.substring(i))
+                    val citation = mark ?: CITATION.find(text.substring(i))
                     val linkStart = parseLink(text, i)
                     when {
                         citation != null -> {

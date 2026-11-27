@@ -3,6 +3,7 @@ package com.shaniuchat.android.domain.request
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.FileAttachmentRef
 import com.shaniuchat.android.domain.model.Message
+import com.shaniuchat.android.domain.markdown.CitationMarks
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
 import com.shaniuchat.android.domain.model.UserMessage
@@ -96,12 +97,12 @@ object RequestBuilder {
 
             if (block is ReplyBlock.Text) {
                 if (pending != null) {
-                    pending!!.append(block.text)
+                    pending!!.append(CitationMarks.strip(block.text))
                 } else {
                     val lastIsText = (ctx.lastOrNull() as? CtxBlock.Text) != null
                     val buffer = StringBuilder()
                     if (lastIsText) buffer.append("\n\n")
-                    buffer.append(block.text)
+                    buffer.append(CitationMarks.strip(block.text))
                     pending = buffer
                     ctx += CtxBlock.Text(buffer)
                 }
@@ -186,7 +187,8 @@ object RequestBuilder {
         reply.blocks.any { it is ReplyBlock.Text && it.isTemplate }
 
     private fun replyText(reply: AssistantMessage): String =
-        reply.blocks.filterIsInstance<ReplyBlock.Text>().joinToString("") { it.text }
+        reply.blocks.filterIsInstance<ReplyBlock.Text>()
+            .joinToString("") { CitationMarks.strip(it.text) }
 
     /** 已结束或停止、且有正文的回复才进入上下文；被安全拒绝的轮次不回传 */
     private fun isUsableReply(message: Message): Boolean {
