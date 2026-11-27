@@ -28,3 +28,6 @@ captures/
 Thumbs.db
 *.log
 *.hprof
+
+# ── 工作区元数据 ──
+.workbuddy/
