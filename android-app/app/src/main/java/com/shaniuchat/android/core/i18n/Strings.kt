@@ -40,6 +40,13 @@ interface Strings {
     // 设置页
     val settingDialogAsideGeneralOptionLabel: String
     val settingDialogAsideDataOptionLabel: String
+    /** 分组标题：账户 / 应用 / 关于（官方 App 的分组命名） */
+    val settingsGroupAccount: String
+    val settingsGroupApp: String
+    val settingsGroupAbout: String
+    val settingsItemVersion: String
+    val settingsValueConfigured: String
+    val settingsValueNotConfigured: String
     val settingsLocalePreference: String
     val settingsLocaleZhCN: String
     val settingsLocaleEnUS: String
@@ -91,10 +98,16 @@ object ZhStrings : Strings {
 
     override val settingDialogAsideGeneralOptionLabel = "通用设置"
     override val settingDialogAsideDataOptionLabel = "数据管理"
+    override val settingsGroupAccount = "账户"
+    override val settingsGroupApp = "应用"
+    override val settingsGroupAbout = "关于"
+    override val settingsItemVersion = "版本"
+    override val settingsValueConfigured = "已配置"
+    override val settingsValueNotConfigured = "未配置"
     override val settingsLocalePreference = "语言"
     override val settingsLocaleZhCN = "简体中文"
     override val settingsLocaleEnUS = "English"
-    override val avatarMenuSettingsDialogThemeItemLabel = "主题"
+    override val avatarMenuSettingsDialogThemeItemLabel = "外观"
     override val avatarMenuSettingsDialogThemeSelectLightOption = "浅色"
     override val avatarMenuSettingsDialogThemeSelectDarkOption = "深色"
     override val avatarMenuSettingsDialogThemeSelectSystemOption = "跟随系统"
@@ -107,7 +120,7 @@ object ZhStrings : Strings {
     override val apiKeySaved = "API Key 已保存"
     override fun apiKeyVerificationFailed(message: String) = "校验失败：$message"
 
-    override val welcomeMessageChat250808 = "今天有什么可以帮到你？"
+    override val welcomeMessageChat250808 = "嗨！今天想聊些什么？"
     override val contentCaveat = "内容由 AI 生成，请仔细甄别"
 
     override val apiKeyInvalidRetry = "API Key 无效，请更换后重试"
@@ -135,10 +148,16 @@ object EnStrings : Strings {
 
     override val settingDialogAsideGeneralOptionLabel = "General"
     override val settingDialogAsideDataOptionLabel = "Data"
+    override val settingsGroupAccount = "Account"
+    override val settingsGroupApp = "App"
+    override val settingsGroupAbout = "About"
+    override val settingsItemVersion = "Version"
+    override val settingsValueConfigured = "Configured"
+    override val settingsValueNotConfigured = "Not set"
     override val settingsLocalePreference = "Language"
     override val settingsLocaleZhCN = "简体中文"
     override val settingsLocaleEnUS = "English"
-    override val avatarMenuSettingsDialogThemeItemLabel = "Theme"
+    override val avatarMenuSettingsDialogThemeItemLabel = "Appearance"
     override val avatarMenuSettingsDialogThemeSelectLightOption = "Light"
     override val avatarMenuSettingsDialogThemeSelectDarkOption = "Dark"
     override val avatarMenuSettingsDialogThemeSelectSystemOption = "System"
@@ -151,7 +170,7 @@ object EnStrings : Strings {
     override val apiKeySaved = "API key saved"
     override fun apiKeyVerificationFailed(message: String) = "Verification failed: $message"
 
-    override val welcomeMessageChat250808 = "How can I help you today?"
+    override val welcomeMessageChat250808 = "Hi! What would you like to chat about?"
     override val contentCaveat = "Content is AI-generated. Please verify important information."
 
     override val apiKeyInvalidRetry = "Invalid API key. Please change it and try again."

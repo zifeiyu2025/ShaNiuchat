@@ -111,10 +111,24 @@ private val Neutral1000 = Color(0xFF0F1115)
 private val Red400 = Color(0xFFF25A5A)
 private val Red600 = Color(0xFFEC1313)
 
+// ── 官方 App 实测色（截屏取色，1156x2510 @480dpi）──
+// 注意：官方 App 用纯中性灰阶，与 chat-demo Web 端的 dsw neutral-bluish（带蓝调）并不相同，
+// 深色底 #1E1E1E vs Web 的 #151517。此处以 App 实测值为准。
+private val AppBrand = Color(0xFF5A7AEA)        // 鲸鱼 Logo 主蓝
+private val AppGray = Color(0xFF8E9094)         // 分组标题 / 右侧值 / 箭头
+private val AppLightBg = Color(0xFFF8F8F8)
+private val AppLightCard = Color(0xFFFFFFFF)
+private val AppLightText = Color(0xFF111111)
+private val AppDarkBg = Color(0xFF1E1E1E)
+private val AppDarkCard = Color(0xFF292929)
+private val AppDarkCardHigh = Color(0xFF323232)
+private val AppDarkText = Color(0xFFF8F8F8)
+private val AppBrandSoft = Color(0xFFEDF1FE)    // 浅色模式下品牌色淡底
+
 val LightChatColors = ChatColors(
-    bgBase = Neutral00,
-    bgLayer2 = Neutral00,
-    bgLayer3 = Neutral00,
+    bgBase = AppLightBg,
+    bgLayer2 = AppLightCard,
+    bgLayer3 = AppLightCard,
     bgSkeleton = Color(0x0A000000),
 
     borderL1 = Color(0x0A000000),
@@ -122,55 +136,55 @@ val LightChatColors = ChatColors(
     borderL3 = Color(0x1F000000),
     borderInverted = Color(0x00000000),
 
-    brandPrimary = Blue500,
-    brandText = Blue500,
+    brandPrimary = AppBrand,
+    brandText = AppBrand,
 
-    buttonPrimaryFill = Blue500,
-    buttonPrimaryHover = Blue450,
+    buttonPrimaryFill = AppBrand,
+    buttonPrimaryHover = Color(0xFF4A69DB),
     buttonContrastFill = Neutral700,
-    buttonElevatedFill = Neutral00,
-    buttonGhostActiveFill = Blue50,
+    buttonElevatedFill = AppLightCard,
+    buttonGhostActiveFill = AppBrandSoft,
     buttonGhostActiveHover = Blue100,
     buttonGhostActiveBorder = Blue300,
 
-    interactiveBgHover = Color(0x0F263148),
-    interactiveBgActive = Color(0x1A263148),
-    interactiveBgHoverAccent = Color(0x24263148),
+    interactiveBgHover = Color(0x0F000000),
+    interactiveBgActive = Color(0x1A000000),
+    interactiveBgHoverAccent = Color(0x24000000),
     interactiveBgHoverDanger = Color(0x0DEC1313),
 
-    labelPrimary = Neutral1000,
-    labelSecondary = Neutral700,
-    labelTertiary = Neutral600,
-    labelCaption = Neutral400,
+    labelPrimary = AppLightText,
+    labelSecondary = AppGray,
+    labelTertiary = AppGray,
+    labelCaption = AppGray,
     labelDimmed = Neutral200,
     labelPrimaryForeground = Neutral00,
     labelPrimaryInverted = Neutral00,
 
-    bubble = Blue50,
-    inputMajor = Neutral00,
-    selector = Neutral75,
-    menu = Neutral00,
-    tooltipBg = Neutral850,
-    toastBg = Neutral800,
-    sidebarFill = Neutral50,
-    sidebarNavItemActiveAccent = Blue100,
-    sidebarNavItemHover = Neutral75,
+    bubble = AppBrandSoft,
+    inputMajor = AppLightCard,
+    selector = AppLightBg,
+    menu = AppLightCard,
+    tooltipBg = Color(0xFF3A3A3A),
+    toastBg = Color(0xFF3A3A3A),
+    sidebarFill = AppLightBg,
+    sidebarNavItemActiveAccent = AppBrandSoft,
+    sidebarNavItemHover = Color(0xFFEFEFEF),
 
     markdownCitation = Neutral100,
-    markdownCodeBlock = Neutral50,
-    markdownCodeBlockBanner = Neutral50,
-    markdownInlineCode = Neutral100,
-    markdownPlaceholder = Neutral60,
-    markdownTag = Neutral75,
+    markdownCodeBlock = Color(0xFFF5F5F5),
+    markdownCodeBlockBanner = Color(0xFFF5F5F5),
+    markdownInlineCode = Color(0xFFF0F0F0),
+    markdownPlaceholder = Color(0xFFF5F5F5),
+    markdownTag = Color(0xFFF0F0F0),
 
     stateErrorPrimary = Red600,
     stateErrorSecondary = Red400,
 )
 
 val DarkChatColors = ChatColors(
-    bgBase = Neutral950,
-    bgLayer2 = Neutral850,
-    bgLayer3 = Neutral800,
+    bgBase = AppDarkBg,
+    bgLayer2 = AppDarkCard,
+    bgLayer3 = AppDarkCardHigh,
     bgSkeleton = Color(0x14FFFFFF),
 
     borderL1 = Color(0x0FFFFFFF),
@@ -178,46 +192,46 @@ val DarkChatColors = ChatColors(
     borderL3 = Color(0x29FFFFFF),
     borderInverted = Color(0x0FFFFFFF),
 
-    brandPrimary = Blue450,
-    brandText = Blue400,
+    brandPrimary = AppBrand,
+    brandText = Color(0xFF8FA6F2),
 
-    buttonPrimaryFill = Blue450,
-    buttonPrimaryHover = Blue500,
-    buttonContrastFill = Neutral50,
-    buttonElevatedFill = Neutral750,
-    buttonGhostActiveFill = Blue900,
-    buttonGhostActiveHover = Blue800,
-    buttonGhostActiveBorder = Blue600,
+    buttonPrimaryFill = AppBrand,
+    buttonPrimaryHover = Color(0xFF6B88EE),
+    buttonContrastFill = AppDarkText,
+    buttonElevatedFill = AppDarkCardHigh,
+    buttonGhostActiveFill = Color(0xFF2F3A5E),
+    buttonGhostActiveHover = Color(0xFF354166),
+    buttonGhostActiveBorder = Color(0xFF4A5B8C),
 
     interactiveBgHover = Color(0x14FFFFFF),
     interactiveBgActive = Color(0x24FFFFFF),
     interactiveBgHoverAccent = Color(0x3DFFFFFF),
     interactiveBgHoverDanger = Color(0x26F25A5A),
 
-    labelPrimary = Neutral50,
-    labelSecondary = Neutral300,
-    labelTertiary = Neutral400,
-    labelCaption = Neutral600,
-    labelDimmed = Neutral750,
+    labelPrimary = AppDarkText,
+    labelSecondary = AppGray,
+    labelTertiary = AppGray,
+    labelCaption = AppGray,
+    labelDimmed = Color(0xFF4A4A4A),
     labelPrimaryForeground = Neutral00,
-    labelPrimaryInverted = Neutral800,
+    labelPrimaryInverted = AppDarkCardHigh,
 
-    bubble = Neutral850,
-    inputMajor = Neutral850,
-    selector = Neutral750,
-    menu = Neutral800,
-    tooltipBg = Neutral750,
-    toastBg = Neutral750,
-    sidebarFill = Neutral900,
-    sidebarNavItemActiveAccent = Neutral800,
-    sidebarNavItemHover = Neutral850,
+    bubble = AppDarkCard,
+    inputMajor = AppDarkCard,
+    selector = Color(0xFF383838),
+    menu = AppDarkCardHigh,
+    tooltipBg = Color(0xFF383838),
+    toastBg = Color(0xFF383838),
+    sidebarFill = AppDarkBg,
+    sidebarNavItemActiveAccent = AppDarkCardHigh,
+    sidebarNavItemHover = AppDarkCard,
 
-    markdownCitation = Neutral800,
-    markdownCodeBlock = Neutral900,
-    markdownCodeBlockBanner = Neutral850,
-    markdownInlineCode = Neutral850,
-    markdownPlaceholder = Neutral850,
-    markdownTag = Neutral850,
+    markdownCitation = Color(0xFF383838),
+    markdownCodeBlock = Color(0xFF252525),
+    markdownCodeBlockBanner = Color(0xFF2E2E2E),
+    markdownInlineCode = Color(0xFF383838),
+    markdownPlaceholder = Color(0xFF2E2E2E),
+    markdownTag = Color(0xFF383838),
 
     stateErrorPrimary = Red400,
     stateErrorSecondary = Red400,

@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /**
@@ -70,8 +72,7 @@ fun CheckIcon(
     }
 }
 
-/** 设置入口：三条滑轨 + 圆点（tune 造型，比齿轮在小尺寸下更易辨识） */
-@Composable
+/** 设置入口：三条滑轨 + 圆点（tune 造型，比齿轮在小尺寸下更易辨识） */@Composable
 fun SettingsIcon(
     tint: Color,
     modifier: Modifier = Modifier,
@@ -98,5 +99,111 @@ fun SettingsIcon(
                 center = Offset(w * knobRatio, y),
             )
         }
+    }
+}
+
+/** 地球（语言） */
+@Composable
+fun GlobeIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        val r = w * 0.40f
+        val c = Offset(w / 2, h / 2)
+        drawCircle(color = tint, radius = r, center = c, style = Stroke(stroke))
+        // 赤道
+        drawLine(
+            color = tint,
+            start = Offset(c.x - r, c.y),
+            end = Offset(c.x + r, c.y),
+            strokeWidth = stroke,
+        )
+        // 经线
+        drawOval(
+            color = tint,
+            topLeft = Offset(c.x - r * 0.48f, c.y - r),
+            size = Size(r * 0.96f, r * 2),
+            style = Stroke(stroke),
+        )
+    }
+}
+
+/** 太阳（外观） */
+@Composable
+fun SunIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        val c = Offset(w / 2, h / 2)
+        drawCircle(color = tint, radius = w * 0.21f, center = c, style = Stroke(stroke))
+        repeat(8) { i ->
+            val a = Math.toRadians((i * 45).toDouble())
+            val cos = Math.cos(a).toFloat()
+            val sin = Math.sin(a).toFloat()
+            drawLine(
+                color = tint,
+                start = Offset(c.x + cos * w * 0.31f, c.y + sin * w * 0.31f),
+                end = Offset(c.x + cos * w * 0.43f, c.y + sin * w * 0.43f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** 钥匙（API Key） */
+@Composable
+fun KeyIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        val r = w * 0.15f
+        val center = Offset(w * 0.30f, h * 0.50f)
+        drawCircle(color = tint, radius = r, center = center, style = Stroke(stroke))
+        drawLine(
+            color = tint,
+            start = Offset(center.x + r, center.y),
+            end = Offset(w * 0.84f, center.y),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.70f, center.y),
+            end = Offset(w * 0.70f, center.y + h * 0.15f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.82f, center.y),
+            end = Offset(w * 0.82f, center.y + h * 0.20f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** 信息（版本） */
+@Composable
+fun InfoIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        val c = Offset(w / 2, h / 2)
+        val r = w * 0.40f
+        drawCircle(color = tint, radius = r, center = c, style = Stroke(stroke))
+        drawCircle(color = tint, radius = stroke * 0.62f, center = Offset(c.x, c.y - r * 0.42f))
+        drawLine(
+            color = tint,
+            start = Offset(c.x, c.y - r * 0.08f),
+            end = Offset(c.x, c.y + r * 0.48f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
     }
 }
