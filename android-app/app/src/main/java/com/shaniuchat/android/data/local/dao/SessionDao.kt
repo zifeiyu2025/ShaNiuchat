@@ -37,6 +37,10 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: String)
 
+    /** 删除没有任何消息的空会话（官方不保留空对话） */
+    @Query("DELETE FROM sessions WHERE id NOT IN (SELECT sessionId FROM messages)")
+    suspend fun deleteEmpty()
+
     @Query("DELETE FROM sessions")
     suspend fun deleteAll()
 

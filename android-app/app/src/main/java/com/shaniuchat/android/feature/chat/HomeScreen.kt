@@ -189,7 +189,8 @@ fun HomeScreen(
             HomeTopBar(
                 title = current?.title?.takeIf { it.isNotBlank() },
                 onMenu = { drawer.open() },
-                onNewChat = { viewModel.createSession() },
+                // 官方：新对话按钮只回到欢迎态，首条消息才落库（不预建空会话）
+                onNewChat = { viewModel.close() },
                 onToggleAutoRead = { toast.show(strings.autoReadAloud) },
             )
 

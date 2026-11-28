@@ -64,4 +64,14 @@ class ChatRepository(private val db: ChatDatabase) {
             sessionDao.deleteAll()
         }
     }
+
+    /**
+     * 清理空会话。
+     *
+     * 官方只有发过消息的对话才出现在侧栏；旧版本曾在新对话按钮上预建会话，
+     * 启动时清掉这些没有任何消息的残留记录。
+     */
+    suspend fun deleteEmptySessions() {
+        sessionDao.deleteEmpty()
+    }
 }

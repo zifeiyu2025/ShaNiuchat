@@ -26,6 +26,11 @@ class SessionsViewModel : ViewModel() {
     var currentSessionId by mutableStateOf<String?>(null)
         private set
 
+    init {
+        // 清掉旧版本预建、从未发过消息的空会话
+        viewModelScope.launch { repo.deleteEmptySessions() }
+    }
+
     fun open(session: Session) {
         currentSessionId = session.id
     }
