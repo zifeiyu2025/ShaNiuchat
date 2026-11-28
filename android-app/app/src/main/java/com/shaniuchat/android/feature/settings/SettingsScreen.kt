@@ -1,5 +1,6 @@
 package com.shaniuchat.android.feature.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,25 +22,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shaniuchat.android.BuildConfig
+import com.shaniuchat.android.R
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.data.remote.TtsApi
+import com.shaniuchat.android.design.component.DsIcon
 import com.shaniuchat.android.design.component.DsPickerSheet
 import com.shaniuchat.android.design.component.DsSettingsGroup
 import com.shaniuchat.android.design.component.DsSettingsRow
 import com.shaniuchat.android.design.component.DsToastHost
 import com.shaniuchat.android.design.component.DsTopBar
-import com.shaniuchat.android.design.component.GlobeIcon
-import com.shaniuchat.android.design.component.InfoIcon
 import com.shaniuchat.android.design.component.KeyIcon
-import com.shaniuchat.android.design.component.SunIcon
 import com.shaniuchat.android.design.component.rememberDsToastState
+import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.LocalChatColors
+import com.shaniuchat.android.design.theme.LocalIsDarkTheme
 import com.shaniuchat.android.design.theme.ThemeMode
 
 private enum class PickerKind { None, Locale, Theme, Voice }
@@ -59,6 +66,7 @@ fun SettingsScreen(
 ) {
     val strings = LocalStrings.current
     val colors = LocalChatColors.current
+    val isDark = LocalIsDarkTheme.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val toast = rememberDsToastState()
 
@@ -102,7 +110,7 @@ fun SettingsScreen(
                     )
                     DsSettingsRow(
                         title = strings.dataManagement,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        icon = { PngIcon(R.drawable.ic_official_data_regular, colors.labelPrimary) },
                         onClick = onOpenDataManagement,
                     )
                 }
@@ -110,7 +118,9 @@ fun SettingsScreen(
                 DsSettingsGroup(title = strings.settingsGroupApp) {
                     DsSettingsRow(
                         title = strings.settingsLocalePreference,
-                        icon = { GlobeIcon(tint = colors.labelPrimary) },
+                        icon = {
+                            PngIcon(R.drawable.ic_official_globe_language_regular, colors.labelPrimary)
+                        },
                         value = if (settings.locale == AppLocale.ZH_CN) {
                             strings.settingsLocaleZhCN
                         } else {
@@ -120,18 +130,31 @@ fun SettingsScreen(
                     )
                     DsSettingsRow(
                         title = strings.avatarMenuSettingsDialogThemeItemLabel,
-                        icon = { SunIcon(tint = colors.labelPrimary) },
+                        // 官方外观图标深色为月亮（ic_moon_regular）、浅色为太阳
+                        icon = if (isDark) {
+                            {
+                                DsIcon(
+                                    vector = OfficialIcons.Moon,
+                                    tint = colors.labelPrimary,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        } else {
+                            { PngIcon(R.drawable.ic_official_sun_regular, colors.labelPrimary) }
+                        },
                         value = themeLabel(settings.themeMode, strings),
                         onClick = { picker = PickerKind.Theme },
                     )
                     DsSettingsRow(
                         title = strings.settingsItemFontSize,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
-                        value = if (settings.fontFollowSystem) {
-                            strings.fontSizeFollowSystem
-                        } else {
-                            fontScaleLabel(settings.fontScale)
+                        icon = {
+                            DsIcon(
+                                vector = OfficialIcons.FontSize,
+                                tint = colors.labelPrimary,
+                                modifier = Modifier.size(24.dp),
+                            )
                         },
+                        // 官方此行不显示值
                         onClick = onOpenFontSize,
                     )
                 }
@@ -139,8 +162,14 @@ fun SettingsScreen(
                 DsSettingsGroup(title = strings.settingsGroupVoice) {
                     DsSettingsRow(
                         title = strings.settingsItemVoice,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
-                        value = voiceLabel(settings.voiceId, strings),
+                        icon = {
+                            DsIcon(
+                                vector = OfficialIcons.PlayMedia,
+                                tint = colors.labelPrimary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        },
+                        // 官方此行不显示值
                         onClick = { picker = PickerKind.Voice },
                     )
                 }
@@ -148,8 +177,9 @@ fun SettingsScreen(
                 DsSettingsGroup(title = strings.settingsGroupAbout) {
                     DsSettingsRow(
                         title = strings.settingsItemCheckUpdate,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
-                        value = "v${BuildConfig.VERSION_NAME}",
+                        icon = { PngIcon(R.drawable.ic_official_info_outline, colors.labelPrimary) },
+                        // 官方值格式为「版本名(版本号)」，如 2.10.0(301)
+                        value = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
                         onClick = { toast.show(strings.upToDateToast) },
                     )
                 }
@@ -224,6 +254,20 @@ fun SettingsScreen(
             onSave = viewModel::saveApiKey,
         )
     }
+}
+
+/**
+ * 官方 APK 提取的位图图标（drawable-xxxhdpi 里的 ic_official_*）。
+ * 官方矢量表中部分图标只有位图版本，按源 alpha 蒙版上色，跟随明暗主题。
+ */
+@Composable
+private fun PngIcon(resId: Int, tint: Color, size: Dp = 24.dp) {
+    Image(
+        painter = painterResource(resId),
+        contentDescription = null,
+        colorFilter = ColorFilter.tint(tint),
+        modifier = Modifier.size(size),
+    )
 }
 
 /** 字体缩放档位 → 显示名 */

@@ -128,6 +128,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         reload()
     }
 
+    /**
+     * 回到无会话的主页欢迎态：清空绑定与内容。
+     * 输入草稿保留——官方主页切换新对话时不清空已输入的文字。
+     */
+    fun close() {
+        sessionId = null
+        messages = emptyList()
+        sessionTitle = ""
+        branchMap = emptyMap()
+        failure = null
+        editTarget = null
+    }
+
+    /**
+     * 主页欢迎态的首条消息：绑定刚创建的会话并直接发送。
+     * 新会话没有历史，跳过 reload 直接进入发送流程，避免与空结果的加载竞态。
+     */
+    fun bindAndSend(newSessionId: String) {
+        sessionId = newSessionId
+        sessionTitle = ""
+        failure = null
+        send()
+    }
+
     fun reload() {
         val id = sessionId ?: return
         viewModelScope.launch {
@@ -567,15 +591,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun startEdit(message: UserMessage, mode: EditMode) {
         if (streaming) return
-        editTarget = EditTarget(message.id, mode, message.content)
+        // 官方实测：取消编辑会恢复「进入编辑前」的输入框内容（草稿保留），
+        // 因此把当时的 input 一并存进 editTarget
+        editTarget = EditTarget(message.id, mode, message.content, previousInput = input)
         input = message.content
     }
 
-    /** 放弃编辑，输入框恢复为空 */
+    /**
+     * 放弃编辑。
+     * 官方实测：取消后输入框恢复为进入编辑前的草稿（此前误实现为清空）。
+     */
     fun cancelEdit() {
-        if (editTarget == null) return
+        val target = editTarget ?: return
         editTarget = null
-        input = ""
+        input = target.previousInput
     }
 
     /**
@@ -815,6 +844,8 @@ data class EditTarget(
     val mode: EditMode,
     /** 编辑前的正文，用于提示与回退 */
     val originalText: String,
+    /** 进入编辑前输入框里的内容（取消编辑时恢复） */
+    val previousInput: String = "",
 )
 
 /** 输入区待发送的附件 */

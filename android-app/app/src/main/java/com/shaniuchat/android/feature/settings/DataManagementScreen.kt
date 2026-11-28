@@ -33,7 +33,6 @@ import com.shaniuchat.android.design.component.DsSettingsGroup
 import com.shaniuchat.android.design.component.DsSettingsRow
 import com.shaniuchat.android.design.component.DsToastHost
 import com.shaniuchat.android.design.component.DsTopBar
-import com.shaniuchat.android.design.component.InfoIcon
 import com.shaniuchat.android.design.component.rememberDsToastState
 import com.shaniuchat.android.design.theme.LocalChatColors
 import java.io.File
@@ -105,10 +104,11 @@ fun DataManagementScreen(
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
             ) {
-                DsSettingsGroup(title = strings.dataManagement) {
+                // 官方数据管理页：每行一张独立卡片、行内无图标；删除行为红字且无箭头
+                DsSettingsGroup(title = null) {
                     DsSettingsRow(
                         title = strings.exportAllHistory,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        icon = {},
                         onClick = {
                             scope.launch {
                                 val count = withContext(Dispatchers.IO) {
@@ -122,18 +122,26 @@ fun DataManagementScreen(
                             }
                         },
                     )
+                }
+                Spacer(Modifier.height(14.dp))
+                DsSettingsGroup(title = null) {
                     DsSettingsRow(
                         title = strings.importHistory,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        icon = {},
                         onClick = {
                             importPicker.launch(
                                 arrayOf("application/zip", "application/octet-stream", "*/*"),
                             )
                         },
                     )
+                }
+                Spacer(Modifier.height(14.dp))
+                DsSettingsGroup(title = null) {
                     DsSettingsRow(
                         title = strings.deleteAllHistory,
-                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        icon = {},
+                        destructive = true,
+                        showArrow = false,
                         onClick = { confirmDeleteAll = true },
                     )
                 }

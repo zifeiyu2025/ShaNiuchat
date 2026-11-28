@@ -34,10 +34,12 @@ class SessionsViewModel : ViewModel() {
         currentSessionId = null
     }
 
-    fun createSession() {
+    /** 创建会话；[onCreated] 在会话落库后回调（主页欢迎态的首条发送依赖它衔接发送） */
+    fun createSession(onCreated: (Session) -> Unit = {}) {
         viewModelScope.launch {
             val session = repo.createSession()
             currentSessionId = session.id
+            onCreated(session)
         }
     }
 

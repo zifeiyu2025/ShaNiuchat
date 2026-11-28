@@ -41,20 +41,23 @@ import com.shaniuchat.android.design.theme.LocalChatColors
  *
  * 结构取自官方 App 实测：分组标题在卡片外上方，卡片为圆角 12dp 的浅一层容器，
  * 卡片左右各留 14dp；卡片内条目之间**不使用分割线**，靠行高与留白区分。
+ * [title] 传 null 时不渲染标题（官方数据管理页的行卡片无分组标题）。
  */
 @Composable
 fun DsSettingsGroup(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalChatColors.current
     Column(modifier = modifier.fillMaxWidth()) {
-        BasicText(
-            text = title,
-            modifier = Modifier.padding(start = 30.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
-            style = TextStyle(color = colors.labelCaption, fontSize = 13.sp),
-        )
+        if (title != null) {
+            BasicText(
+                text = title,
+                modifier = Modifier.padding(start = 30.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+                style = TextStyle(color = colors.labelCaption, fontSize = 13.sp),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -69,8 +72,11 @@ fun DsSettingsGroup(
 /**
  * 设置条目。
  *
- * @param icon 左侧线性图标（22dp）
+ * 官方行高实测 44dp（文字节拍 132px@480dpi），图标 24dp。
+ *
+ * @param icon 左侧线性图标（24dp）；官方数据管理行无图标，可传 {}
  * @param value 右侧当前值文字，如「系统」「中文 (简体中文)」
+ * @param destructive 标题显示为红色（官方「删除所有历史对话」行）
  */
 @Composable
 fun DsSettingsRow(
@@ -79,6 +85,7 @@ fun DsSettingsRow(
     modifier: Modifier = Modifier,
     value: String? = null,
     showArrow: Boolean = true,
+    destructive: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
@@ -86,7 +93,7 @@ fun DsSettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -98,15 +105,18 @@ fun DsSettingsRow(
                     Modifier
                 },
             )
-            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { icon() }
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(14.dp))
         BasicText(
             text = title,
             modifier = Modifier.weight(1f),
-            style = TextStyle(color = colors.labelPrimary, fontSize = 16.sp),
+            style = TextStyle(
+                color = if (destructive) colors.stateErrorPrimary else colors.labelPrimary,
+                fontSize = 16.sp,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

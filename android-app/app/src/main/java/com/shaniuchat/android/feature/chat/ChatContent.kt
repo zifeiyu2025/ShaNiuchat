@@ -1,7 +1,17 @@
 package com.shaniuchat.android.feature.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,9 +22,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +48,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,13 +57,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
@@ -59,13 +76,18 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.shaniuchat.android.core.audio.AudioRecorder
@@ -87,6 +109,7 @@ import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
 import com.shaniuchat.android.domain.model.SearchItem
+import com.shaniuchat.android.domain.model.Usage
 import com.shaniuchat.android.domain.stream.ReplyAccumulator
 import com.shaniuchat.android.domain.model.FileAttachmentRef
 import com.shaniuchat.android.domain.model.UserMessage
@@ -95,14 +118,16 @@ import com.shaniuchat.android.feature.chat.search.SearchSourcePill
 import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
  * 对话内容区。
  *
  * P4 起正文改用 Markdown 渲染（自绘，不引组件库），并按官方实测调整：
- * - 用户消息是左对齐纯文本，无气泡底色
- * - 助手消息下方是图标操作栏（复制 / 点赞 / 点踩 / 朗读 / 分享），右端独立的重新生成
+ * - 用户消息是**右对齐气泡**（2026-11 真机实测修正，详见 UserText 注释）
+ * - 助手消息下方是图标操作栏（复制 / 点赞 / 点踩 / 朗读 / 分享），右端独立的重新生成；
+ *   官方只在最后一条回复上显示操作栏
  */
 @Composable
 fun ChatContent(
@@ -111,12 +136,27 @@ fun ChatContent(
     onCopyText: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     onShowToast: (String) -> Unit = {},
+    /**
+     * 主页欢迎态的 hero 内容（鲸鱼 + 欢迎语）。
+     * 传入且没有消息时显示它替代灰色提示——官方主页即新对话，底部始终有输入区。
+     */
+    hero: (@Composable () -> Unit)? = null,
+    /**
+     * 接管发送：欢迎态首条发送要先隐式建会话；默认 viewModel.send()。
+     */
+    onSend: (() -> Unit)? = null,
+    /**
+     * 输入框位置（根坐标系）上报：由外层统一处理「点击别处收起键盘」，
+     * 落在输入区内的点击不处理，避免点输入框时刚聚焦就被清掉。
+     */
+    onInputAreaChange: (Rect?) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     val messages = viewModel.messages
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     // Mermaid 渲染器：内部持有一个离屏 WebView，随对话页销毁而释放
     val mermaidRenderer = remember { MermaidRenderer(context) }
@@ -151,8 +191,14 @@ fun ChatContent(
         }
     }
 
+    // 本轮用量面板（操作栏「本轮用量」图标唤起）
+    var usageMessage by remember { mutableStateOf<AssistantMessage?>(null) }
+
     // 用户消息长按菜单：锚定在长按位置的下方
     var userMenu by remember { mutableStateOf<UserMenuAnchor?>(null) }
+
+    // AI 回复长按菜单（官方：复制/选择文本/重新生成/喜欢/不喜欢/朗读/分享/本轮用量）
+    var assistantMenu by remember { mutableStateOf<AssistantMenuAnchor?>(null) }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val menuWidth = with(density) { 190.dp.toPx() }
@@ -222,28 +268,36 @@ fun ChatContent(
                         )
                     }
                 }
-            },
+            }
     ) {
         Column(modifier.fillMaxSize()) {
             if (messages.isEmpty()) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    // 撑满宽度并居中排版：字号放大后文字超出容器会被裁掉
-                    BasicText(
-                        text = strings.welcomeMessageChat250808,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        style = TextStyle(
-                            color = colors.labelSecondary,
-                            fontSize = 16.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
+                    if (hero != null) {
+                        hero()
+                    } else {
+                        // 撑满宽度并居中排版：字号放大后文字超出容器会被裁掉
+                        BasicText(
+                            text = strings.welcomeMessageChat250808,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            style = TextStyle(
+                                color = colors.labelSecondary,
+                                fontSize = 16.sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                    }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(ChatDimens.spaceLg),
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                    // 官方实测：文字列左右留白 20dp（AI 正文左缘 22dp≈20dp+字形边距），
+                    // 首条消息距顶栏 20dp；用户气泡自身再带 10dp 呼吸空间
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
+                    // 官方消息项间隙 12dp（思考行自带 10dp 垂直内边距，回复列再补 10dp 底部）
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(messages, key = { it.id }) { message ->
                         when (message) {
@@ -252,20 +306,27 @@ fun ChatContent(
                                 versions = viewModel.branchMap[message.parentId ?: ""]
                                     ?: emptyList(),
                                 onSelectBranch = viewModel::selectBranch,
+                                onEditClick = {
+                                    if (!viewModel.streaming) {
+                                        viewModel.startEdit(message, EditMode.REPLACE)
+                                    }
+                                },
                                 onLongClick = { bounds -> userMenu = UserMenuAnchor(message, bounds) },
                             )
 
                             is AssistantMessage -> AssistantReply(
                                 message = message,
+                                isLast = message.id == messages.lastOrNull()?.id,
                                 onRegenerate = { viewModel.regenerate(message.id) },
                                 onCopyText = onCopyText,
                                 onOpenSources = { sourceItems = it },
                                 onCitationClick = { sourceItems = allSources },
-                                reaction = viewModel.reactions[message.id] ?: 0,
                                 speaking = viewModel.speakingMessageId == message.id,
-                                onReact = viewModel::react,
                                 onSpeak = viewModel::speak,
-                                onShare = { shareText(context, ReplyAccumulator.textOf(it)) },
+                                onOpenUsage = { usageMessage = message },
+                                onLongClick = { bounds ->
+                                    assistantMenu = AssistantMenuAnchor(message, bounds)
+                                },
                                 versions = viewModel.branchMap[message.parentId ?: ""] ?: emptyList(),
                                 onSelectBranch = viewModel::selectBranch,
                                 mermaidRenderer = mermaidRenderer,
@@ -278,6 +339,22 @@ fun ChatContent(
                     }
                     // 底部锚点，用于把列表滚到真正的末尾
                     item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
+                }
+
+                // 官方编辑态：消息列表整体压暗（输入卡片保持原样）
+                if (viewModel.editTarget != null) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0x59000000))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                // 点击暗层退出编辑
+                                onClick = { viewModel.cancelEdit() },
+                            ),
+                    )
+                }
                 }
             }
 
@@ -293,6 +370,13 @@ fun ChatContent(
                 )
             }
 
+            usageMessage?.let { message ->
+                UsageSheet(
+                    usage = message.usage,
+                    onDismiss = { usageMessage = null },
+                )
+            }
+
             ComposerBar(
                 value = viewModel.input,
                 onValueChange = { viewModel.input = it },
@@ -301,13 +385,20 @@ fun ChatContent(
                 search = viewModel.searchEnabled,
                 onToggleThinking = { viewModel.thinkingEnabled = !viewModel.thinkingEnabled },
                 onToggleSearch = { viewModel.searchEnabled = !viewModel.searchEnabled },
-                onSend = viewModel::send,
+                // 发送 / 取消编辑后收起键盘（官方行为：离开输入状态键盘不残留）
+                onSend = {
+                    keyboard?.hide()
+                    (onSend ?: viewModel::send)()
+                },
                 onStop = viewModel::stop,
                 onUpload = { filePicker.launch("*/*") },
                 draftFiles = viewModel.draftFiles,
                 onRemoveFile = viewModel::removeDraftFile,
                 editing = viewModel.editTarget != null,
-                onCancelEdit = viewModel::cancelEdit,
+                onCancelEdit = {
+                    keyboard?.hide()
+                    viewModel.cancelEdit()
+                },
                 voiceMode = viewModel.voiceMode,
                 onToggleVoiceMode = {
                     if (viewModel.voiceMode) {
@@ -324,6 +415,7 @@ fun ChatContent(
                     }
                 },
                 onTalkBoundsChange = { voiceTalkBounds.value = it },
+                onInputBoundsChange = onInputAreaChange,
             )
         }
 
@@ -406,11 +498,112 @@ fun ChatContent(
                 },
             )
         }
+
+        assistantMenu?.let { anchor ->
+            val message = anchor.message
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { assistantMenu = null },
+                    ),
+            )
+            DsContextMenu(
+                items = buildList {
+                    add(
+                        DsContextMenuItem(
+                            label = strings.copy,
+                            icon = OfficialIcons.Copy,
+                        ) {
+                            assistantMenu = null
+                            val text = ReplyAccumulator.textOf(message)
+                            if (text.isNotBlank()) onCopyText(text)
+                        },
+                    )
+                    // 官方菜单还有「选择文本」，需要整套文本选择模式，暂未实现
+                    add(
+                        DsContextMenuItem(
+                            label = strings.regenerate,
+                            icon = OfficialIcons.Refresh,
+                        ) {
+                            assistantMenu = null
+                            viewModel.regenerate(message.id)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.like,
+                            icon = OfficialIcons.Like,
+                        ) {
+                            assistantMenu = null
+                            viewModel.react(message.id, 1)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.dislike,
+                            icon = OfficialIcons.Dislike,
+                        ) {
+                            assistantMenu = null
+                            viewModel.react(message.id, -1)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.readAloud,
+                            icon = OfficialIcons.Speaker,
+                        ) {
+                            assistantMenu = null
+                            viewModel.speak(message)
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.share,
+                            icon = OfficialIcons.Share,
+                        ) {
+                            assistantMenu = null
+                            shareText(context, ReplyAccumulator.textOf(message))
+                        },
+                    )
+                    add(
+                        DsContextMenuItem(
+                            label = strings.messageUsage,
+                            icon = OfficialIcons.Usage,
+                        ) {
+                            assistantMenu = null
+                            usageMessage = message
+                        },
+                    )
+                },
+                modifier = Modifier.offset {
+                    val originX = rootBounds.left
+                    val originY = rootBounds.top
+                    val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() } - originY
+                    val menuHeightPx = with(density) { (44 * 7 + 12).dp.toPx() }
+                    val below = anchor.bounds.bottom + 4.dp.toPx() - originY
+                    val y = if (below + menuHeightPx > screenHeight) {
+                        (anchor.bounds.top - menuHeightPx - 4.dp.toPx() - originY).coerceAtLeast(0f)
+                    } else {
+                        below
+                    }
+                    IntOffset(
+                        x = (anchor.bounds.left - originX).roundToInt().coerceAtLeast(0),
+                        y = y.roundToInt(),
+                    )
+                },
+            )
+        }
     }
 }
 
 /** 长按菜单的锚点：目标消息 + 它在根坐标系里的位置 */
 private data class UserMenuAnchor(val message: UserMessage, val bounds: Rect)
+
+/** AI 回复长按菜单的锚点 */
+private data class AssistantMenuAnchor(val message: AssistantMessage, val bounds: Rect)
 
 private fun lastLength(message: Message): Int = when (message) {
     is AssistantMessage -> message.blocks.sumOf { block ->
@@ -425,7 +618,14 @@ private fun lastLength(message: Message): Int = when (message) {
 }
 
 /**
- * 用户消息：官方为左对齐纯文本，没有气泡底色。
+ * 用户消息：官方为**右对齐气泡**（这是 2026-11 真机实测修正——早期基线误记为左对齐纯文本）。
+ *
+ * 气泡实测（1156x2510 @480dpi，uiautomator bounds + 截图取色）：
+ * - 底色 深色 #333333 / 浅色 #EDF3FE（demo 同款 Blue50），文字 labelPrimary，16sp/24sp 行高
+ * - 内边距 竖 10dp、横 15dp；单行整高 44dp
+ * - 圆角非对称：左上/右上/左下 17dp，**右下 4dp**（小圆角是「尾巴」角）
+ * - 右缘距屏幕 15dp，比文字列（20dp）更贴边——整体右移 5dp 突破列内边距
+ * - 最大宽 = 屏宽 - 82dp（385dp 屏上实测 304dp）
  *
  * 长按弹出操作菜单（复制 / 修改 / 修改并创建分支），
  * 官方 App 的编辑不是就地展开，而是把正文搬进底部输入框。
@@ -525,12 +725,14 @@ private fun UserText(
     message: UserMessage,
     versions: List<String>,
     onSelectBranch: (String?, String) -> Unit,
+    onEditClick: () -> Unit,
     onLongClick: (Rect) -> Unit,
 ) {
     val colors = LocalChatColors.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
 
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
 
     Column(Modifier.fillMaxWidth()) {
         if (message.files.isNotEmpty()) {
@@ -538,26 +740,43 @@ private fun UserText(
                 files = message.files,
                 filesDir = context.filesDir,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
-        BasicText(
-            text = message.content,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { bounds = it.boundsInRoot() }
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                    onLongClick = { onLongClick(bounds) },
+        // 官方气泡只有正文非空才渲染（纯附件消息没有气泡）
+        if (message.content.isNotEmpty()) {
+            BasicText(
+                text = message.content,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentSize(Alignment.CenterEnd)
+                    // 右移 5dp：官方气泡右距 15dp < 列内边距 20dp
+                    .offset(x = 5.dp)
+                    .widthIn(max = with(configuration) { screenWidthDp.dp - 82.dp })
+                    .onGloballyPositioned { bounds = it.boundsInRoot() }
+                    .clip(RoundedCornerShape(17.dp, 17.dp, 4.dp, 17.dp))
+                    .background(colors.bubble)
+                    .padding(horizontal = 15.dp, vertical = 10.dp)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        // 官方实测：单击气泡 = 进入「修改输入」编辑态（正文搬进输入框）
+                        onClick = onEditClick,
+                        onLongClick = { onLongClick(bounds) },
+                    ),
+                style = TextStyle(
+                    color = colors.labelPrimary,
+                    fontSize = 16.sp,
+                    // 官方文本节点恰为 24dp 行盒（单行气泡整高 44dp）：
+                    // 关闭 Compose 默认的行高裁剪才能得到同样的盒子
+                    lineHeight = 24.sp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.None,
+                    ),
                 ),
-            style = TextStyle(
-                color = colors.chatBodyText,
-                fontSize = 16.sp,
-                lineHeight = 26.sp,
-            ),
-        )
+            )
+        }
 
         if (versions.size > 1) {
             Spacer(Modifier.height(10.dp))
@@ -579,19 +798,20 @@ private fun UserText(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssistantReply(
     message: AssistantMessage,
+    isLast: Boolean,
     onRegenerate: () -> Unit,
     onCopyText: (String) -> Unit,
     onOpenSources: (List<SearchItem>) -> Unit,
     onCitationClick: () -> Unit,
-    reaction: Int,
     speaking: Boolean,
-    versions: List<String>,
-    onReact: (String, Int) -> Unit,
     onSpeak: (AssistantMessage) -> Unit,
-    onShare: (AssistantMessage) -> Unit,
+    onOpenUsage: () -> Unit,
+    onLongClick: (Rect) -> Unit,
+    versions: List<String>,
     onSelectBranch: (String?, String) -> Unit,
     mermaidRenderer: MermaidRenderer? = null,
     canContinue: Boolean = false,
@@ -626,7 +846,33 @@ private fun AssistantReply(
         result
     }
 
-    Column(Modifier.fillMaxWidth()) {
+    val hasVisibleContent = remember(message) {
+        units.any {
+            when (it) {
+                is String -> it.isNotBlank()
+                is ReplyBlock.Thinking -> it.thinking.isNotBlank()
+                else -> true
+            }
+        }
+    }
+
+    // 官方消息列的间距模型（uiautomator 实测）：列表 spacedBy 12dp +
+    // 回复列自带 10dp 底部内边距 + 思考行自带 10dp 垂直内边距。
+    // 视觉结果：气泡→思考文字 22dp、思考→正文 10dp、正文→下一条气泡 22dp。
+    var cellBounds by remember { mutableStateOf(Rect.Zero) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { cellBounds = it.boundsInRoot() }
+            // 官方实测：长按 AI 回复正文弹操作菜单（复制/选择文本/重新生成/喜欢/不喜欢/朗读/分享/本轮用量）
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+                onLongClick = { onLongClick(cellBounds) },
+            )
+            .padding(bottom = 10.dp),
+    ) {
         units.forEach { unit ->
             when (unit) {
                 is ReplyBlock.Thinking -> {
@@ -640,7 +886,6 @@ private fun AssistantReply(
                             },
                             strings = strings,
                         )
-                        Spacer(Modifier.height(6.dp))
                     }
                 }
 
@@ -664,12 +909,9 @@ private fun AssistantReply(
             }
         }
 
-        if (message.status == ReplyStatus.STREAMING) {
-            Spacer(Modifier.height(6.dp))
-            BasicText(
-                text = "…",
-                style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
-            )
+        // 官方等待态是三个呼吸圆点，只在还没有任何可见内容时出现
+        if (message.status == ReplyStatus.STREAMING && !hasVisibleContent) {
+            WaitingDots()
         }
 
         message.error?.let { error ->
@@ -692,7 +934,10 @@ private fun AssistantReply(
             )
         }
 
-        if (versions.size > 1) {
+        // 官方只在**最后一条**回复上显示操作栏（旧消息在手机上无 hover，完全隐藏），
+        // 分支切换器与其同行放在最左（chat-demo 同构）；
+        // 非最后消息若有多版本，切换器仍要可见（demo 中它不随 .actions 淡出）
+        if (!isLast && versions.size > 1) {
             Spacer(Modifier.height(10.dp))
             BranchSwitcher(
                 index = versions.indexOf(message.id).coerceAtLeast(0),
@@ -710,11 +955,15 @@ private fun AssistantReply(
             )
         }
 
-        if (message.status == ReplyStatus.DONE || message.status == ReplyStatus.STOPPED) {
+        if (isLast && (message.status == ReplyStatus.DONE || message.status == ReplyStatus.STOPPED)) {
             Spacer(Modifier.height(12.dp))
             ReplyActionBar(
-                reaction = reaction,
+                messageId = message.id,
+                parentId = message.parentId,
                 speaking = speaking,
+                usage = message.usage,
+                versions = versions,
+                onSelectBranch = onSelectBranch,
                 onCopy = {
                     val text = ReplyAccumulator.textOf(message)
                     if (text.isNotBlank()) {
@@ -722,10 +971,8 @@ private fun AssistantReply(
                         onCopyText(text)
                     }
                 },
-                onLike = { onReact(message.id, 1) },
-                onDislike = { onReact(message.id, -1) },
                 onSpeak = { onSpeak(message) },
-                onShare = { onShare(message) },
+                onOpenUsage = onOpenUsage,
                 onRegenerate = onRegenerate,
                 canContinue = canContinue,
                 onContinue = onContinue,
@@ -734,43 +981,76 @@ private fun AssistantReply(
     }
 }
 
-/** 助手消息下方的图标操作栏：复制 / 点赞 / 点踩 / 朗读 / 分享，右端独立的重新生成 */
+/**
+ * 助手消息下方的图标操作栏：复制 / 朗读 / 本轮用量，右端独立的重新生成。
+ *
+ * 按需求移除了官方的赞 / 踩 / 分享（功能保留在 ViewModel，仅无入口），
+ * 加入官方「本轮用量」图标（ic_usage_outline_20，内容描述=本轮用量）。
+ *
+ * 官方实测：图标墨水 16dp、点击节拍 37dp；整条操作栏比文字列左移 6dp
+ * （与 chat-demo `.bottom { left: -6px }` 同构，官方首图标中心 x=33dp vs 列左缘 20dp）。
+ */
 @Composable
 private fun ReplyActionBar(
-    reaction: Int,
+    messageId: String,
+    parentId: String?,
     speaking: Boolean,
+    usage: Usage?,
+    versions: List<String>,
+    onSelectBranch: (String?, String) -> Unit,
     onCopy: () -> Unit,
-    onLike: () -> Unit,
-    onDislike: () -> Unit,
     onSpeak: () -> Unit,
-    onShare: () -> Unit,
+    onOpenUsage: () -> Unit,
     onRegenerate: () -> Unit,
     canContinue: Boolean = false,
     onContinue: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
+    val strings = LocalStrings.current
     val accent = colors.brandText
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(x = (-6).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (versions.size > 1) {
+            BranchSwitcher(
+                index = versions.indexOf(messageId).coerceAtLeast(0),
+                total = versions.size,
+                onPrev = {
+                    val i = versions.indexOf(messageId)
+                    if (i > 0) onSelectBranch(parentId, versions[i - 1])
+                },
+                onNext = {
+                    val i = versions.indexOf(messageId)
+                    if (i in 0 until versions.size - 1) {
+                        onSelectBranch(parentId, versions[i + 1])
+                    }
+                },
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         ActionIcon(OfficialIcons.Copy, colors.labelTertiary, onCopy)
-        ActionIcon(
-            if (reaction > 0) OfficialIcons.LikeFill else OfficialIcons.Like,
-            if (reaction > 0) accent else colors.labelTertiary,
-            onLike,
-        )
-        ActionIcon(
-            if (reaction < 0) OfficialIcons.DislikeFill else OfficialIcons.Dislike,
-            if (reaction < 0) accent else colors.labelTertiary,
-            onDislike,
-        )
         ActionIcon(
             if (speaking) OfficialIcons.Stop else OfficialIcons.Speaker,
             if (speaking) accent else colors.labelTertiary,
             onSpeak,
         )
-        ActionIcon(OfficialIcons.Share, colors.labelTertiary, onShare)
+        Box(
+            modifier = Modifier
+                .size(37.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenUsage)
+                .semantics { contentDescription = strings.messageUsage },
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.Usage,
+                tint = colors.labelTertiary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
         Spacer(Modifier.weight(1f))
         if (canContinue) {
             ContinueButton(onContinue)
@@ -806,16 +1086,51 @@ private fun ActionIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(37.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        // 官方图标墨水 16dp：24dp 网格矢量渲染 24dp 时墨水恰为 16dp
         DsIcon(
             vector = vector,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(24.dp),
         )
+    }
+}
+
+/** 官方等待态：三个呼吸圆点（chat-demo `.waiting` / `.waitingDot`：6dp 圆、6dp 间距） */
+@Composable
+private fun WaitingDots() {
+    val colors = LocalChatColors.current
+    val transition = rememberInfiniteTransition(label = "waiting")
+    Row(
+        modifier = Modifier
+            .padding(top = 6.dp, bottom = 4.dp)
+            .height(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.3f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 450, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                    initialStartOffset = StartOffset(index * 150),
+                ),
+                label = "dot$index",
+            )
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .alpha(alpha)
+                    .clip(CircleShape)
+                    .background(colors.labelDimmed),
+            )
+        }
     }
 }
 
@@ -838,6 +1153,8 @@ private fun ComposerBar(
     voiceMode: Boolean = false,
     onToggleVoiceMode: () -> Unit = {},
     onTalkBoundsChange: (Rect?) -> Unit = {},
+    /** 输入框位置变化回调（根坐标系）：用于判断点击是否落在输入区 */
+    onInputBoundsChange: (Rect?) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
@@ -889,7 +1206,10 @@ private fun ComposerBar(
                         BasicTextField(
                             value = value,
                             onValueChange = onValueChange,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 120.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 24.dp, max = 120.dp)
+                                .onGloballyPositioned { onInputBoundsChange(it.boundsInRoot()) },
                             textStyle = TextStyle(
                                 color = colors.chatBodyText,
                                 fontSize = 16.sp,
@@ -901,7 +1221,7 @@ private fun ComposerBar(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TogglePill(
@@ -919,7 +1239,8 @@ private fun ComposerBar(
                 )
                 Spacer(Modifier.weight(1f))
                 ComposerIconButton(
-                    vector = OfficialIcons.Plus,
+                    // 官方「上传文件」是圆圈加号（ic_add_outline_26），不是裸加号
+                    vector = OfficialIcons.Add,
                     onClick = onUpload,
                     contentDescription = strings.uploadFile,
                 )
@@ -966,9 +1287,10 @@ private fun ComposerBar(
 }
 
 /**
- * 编辑态提示条。
+ * 编辑态标题行。
  *
- * 官方 App 把提问正文搬进输入框改写时，输入框顶部会浮出一条提示并可取消。
+ * 官方实测：单击用户气泡进入编辑时，输入卡片顶部浮出「修改输入」标题，
+ * 右端是一颗圆形 ✕ 关闭钮；同时消息列表整体压暗。
  */
 @Composable
 private fun EditingTip(onCancel: () -> Unit) {
@@ -978,25 +1300,24 @@ private fun EditingTip(onCancel: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DsIcon(
-            vector = OfficialIcons.Edit,
-            tint = colors.labelTertiary,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
         BasicText(
-            text = strings.editingHint,
-            style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+            text = strings.editInputTitle,
+            style = TextStyle(color = colors.labelPrimary, fontSize = 14.sp),
         )
         Spacer(Modifier.weight(1f))
-        BasicText(
-            text = strings.cancel,
-            style = TextStyle(color = colors.brandText, fontSize = 13.sp),
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .clickable(onClick = onCancel)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.Close,
+                tint = colors.labelTertiary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 
@@ -1014,10 +1335,6 @@ private fun ComposerIconButton(
             .size(34.dp)
             .clip(CircleShape)
             .background(if (filled) colors.brandPrimary else Color.Transparent)
-            .then(
-                if (filled) Modifier
-                else Modifier.border(1.dp, colors.labelSecondary, CircleShape),
-            )
             .clickable(onClick = onClick)
             .then(
                 if (contentDescription != null) {
@@ -1031,11 +1348,20 @@ private fun ComposerIconButton(
         DsIcon(
             vector = vector,
             tint = if (filled) colors.labelPrimaryForeground else colors.chatBodyText,
-            modifier = Modifier.size(20.dp),
+            // 官方输入区按钮没有容器描边，圆圈由图标自身（ic_add_outline_26 / ic_voice_outline_26）提供
+            modifier = Modifier.size(if (filled) 20.dp else 26.dp),
         )
     }
 }
 
+/**
+ * Composer 开关胶囊（深度思考 / 智能搜索）。
+ *
+ * 官方实测（1156x2510 截图取色，pill 高 29dp）：
+ * - **开启**：底 #2A3141、框 #364268、字与图标 #7298F7
+ * - **关闭**：透明底（露出输入卡片 #242424）、灰框 #474849、字与图标白 #F8F8F8
+ * 图标墨水 ~12dp，文字 13sp。
+ */
 @Composable
 private fun TogglePill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1044,21 +1370,29 @@ private fun TogglePill(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val tint = colors.brandText
+    val isDark = LocalIsDarkTheme.current
+    val fill = if (active) colors.chipFill else Color.Transparent
+    val border = if (active) {
+        if (isDark) Color(0xFF364268) else colors.brandText.copy(alpha = 0.35f)
+    } else {
+        if (isDark) Color(0xFF474849) else Color(0xFFE1E5EE)
+    }
+    val content = if (active) colors.brandText else colors.labelPrimary
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (active) colors.buttonGhostActiveFill else colors.chipFill)
-            .border(1.dp, colors.brandText.copy(alpha = 0.30f), RoundedCornerShape(percent = 50))
+            .background(fill)
+            .border(1.dp, border, RoundedCornerShape(percent = 50))
             .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 12.dp, end = 12.dp)
+            .heightIn(min = 29.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DsIcon(vector = icon, tint = tint, modifier = Modifier.size(16.dp))
+        DsIcon(vector = icon, tint = content, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(5.dp))
         BasicText(
             text = text,
-            style = TextStyle(color = tint, fontSize = 13.sp),
+            style = TextStyle(color = content, fontSize = 13.sp),
         )
     }
 }
@@ -1082,7 +1416,11 @@ private fun shareText(context: android.content.Context, text: String) {
  * 思考折叠。
  *
  * 官方文案「已思考（用时 N 秒）」，可展开查看完整思考过程。
- * 展开时以次要色渲染思考内容，与正文区分。
+ * 行实测高 44dp：24dp 文字 + 上下各 10dp 内边距（点击区含内边距）。
+ *
+ * 展开态官方实测（截图取色）：整个思考块左侧有一条 **1.3dp 竖线（#242424）**，
+ * 距列左缘 ~9dp；思考文字整体缩进到 ~44dp（比正文深 24dp），颜色 #B9BABB
+ * （比正文暗、比次要灰亮），字号 14sp。
  */
 @Composable
 private fun ThinkingFold(
@@ -1090,19 +1428,21 @@ private fun ThinkingFold(
     seconds: Long?,
     strings: Strings,
 ) {
-    val colors = LocalChatColors.current
+    val isDark = LocalIsDarkTheme.current
+    // 官方实测思考灰：深 #B9BABB；浅色按同层灰推导（demo 用 label-secondary）
+    val thinkingGrey = if (isDark) Color(0xFFB9BABB) else Color(0xFF61666B)
     var expanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(ChatDimens.radiusXs))
             .clickable { expanded = !expanded }
-            .padding(vertical = 2.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DsIcon(
             vector = if (expanded) OfficialIcons.ChevronDown else OfficialIcons.ChevronRight,
-            tint = colors.labelTertiary,
+            tint = thinkingGrey,
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -1112,23 +1452,36 @@ private fun ThinkingFold(
             } else {
                 strings.thinkDuration.replace("{count}", seconds.toString())
             },
-            style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+            style = TextStyle(color = thinkingGrey, fontSize = 13.sp),
         )
     }
 
     if (expanded) {
         val blocks = remember(text) { MarkdownParser.parse(text) }
-        Box(Modifier.padding(start = 18.dp, top = 6.dp)) {
+        // 官方形态：左侧竖线贯穿整个思考块，文字整体缩进
+        Row(Modifier.height(IntrinsicSize.Min).padding(start = 9.dp)) {
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(if (isDark) Color(0xFF242424) else Color(0xFFEBEEF2)),
+            )
+            Spacer(Modifier.width(15.dp))
             MarkdownView(
                 blocks = blocks,
-                textColor = colors.labelTertiary,
+                textColor = thinkingGrey,
                 textSize = 14.sp,
             )
         }
     }
 }
 
-/** 分支切换器：‹ 1 / 3 ›，用于在同一提问下切换重新生成的版本 */
+/**
+ * 分支切换器（用户消息的修改次数 / 回复的重生成版本）：‹ 1 / 3 ›。
+ *
+ * demo 样式（BranchSwitcher.module.css）：高 28px、项间距 2px、
+ * 数字 15px/18px w500 等宽数字（tabular-nums）、颜色 label-tertiary、箭头 14px。
+ */
 @Composable
 private fun BranchSwitcher(
     index: Int,
@@ -1138,36 +1491,42 @@ private fun BranchSwitcher(
 ) {
     val colors = LocalChatColors.current
     Row(
+        modifier = Modifier.height(28.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .clickable(enabled = index > 0, onClick = onPrev),
             contentAlignment = Alignment.Center,
         ) {
             DsIcon(
                 vector = OfficialIcons.ChevronLeft,
-                tint = if (index > 0) colors.labelSecondary else colors.labelDimmed,
+                tint = if (index > 0) colors.labelTertiary else colors.labelDimmed,
                 modifier = Modifier.size(14.dp),
             )
         }
         BasicText(
             text = "${index + 1} / $total",
-            style = TextStyle(color = colors.labelSecondary, fontSize = 13.sp),
+            style = TextStyle(
+                color = colors.labelTertiary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+            ),
         )
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .clickable(enabled = index < total - 1, onClick = onNext),
             contentAlignment = Alignment.Center,
         ) {
             DsIcon(
                 vector = OfficialIcons.ChevronRight,
-                tint = if (index < total - 1) colors.labelSecondary else colors.labelDimmed,
+                tint = if (index < total - 1) colors.labelTertiary else colors.labelDimmed,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -1257,4 +1616,229 @@ private fun formatSize(size: Long): String = when {
     size >= 1024 * 1024 -> "${size / 1024 / 1024} MiB"
     size >= 1024 -> "${size / 1024} KiB"
     else -> "$size B"
+}
+
+/**
+ * 本轮用量面板（操作栏「本轮用量」图标唤起）。
+ *
+ * 官方形态（2026-11 真机取证）：底部面板 #1E1E1E，标题行 = 圆柱图标 + 「本轮消耗额度」
+ * + 右侧大号金额；副标题「按「空闲时段」价格估算」；#292929 明细卡片分输入/输出两段
+ * （单价/用量/金额，段间一条 #3C3C3D 分割线）；底部进度圈 + 「截止到本轮，上下文已占用 N%」。
+ * 官方还有「免费」chip，那是官方 App 自带额度的状态，API Key 直连场景不适用，故省略。
+ *
+ * 金额口径：官方展示 输入 1 元 / 百万 tokens、输出 4 元 / 百万 tokens（空闲时段价），
+ * 总额 = 缓存未命中×1‰ + 输出×4‰。缓存未命中 = 总输入 − 缓存读取。
+ */
+@Composable
+private fun UsageSheet(
+    usage: Usage?,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    val strings = LocalStrings.current
+    val isDark = LocalIsDarkTheme.current
+    val sheetBg = if (isDark) Color(0xFF1E1E1E) else colors.bgLayer2
+    val cardBg = if (isDark) Color(0xFF292929) else Color(0xFFF5F5F5)
+    val divider = if (isDark) Color(0xFF3C3C3D) else colors.borderL1
+
+    val inTotal = usage?.inputTokens ?: 0
+    val cacheRead = usage?.cacheReadInputTokens ?: 0
+    val miss = (inTotal - cacheRead).coerceAtLeast(0)
+    val out = usage?.outputTokens ?: 0
+    val inPrice = 1f
+    val outPrice = 4f
+    val totalCost = miss / 1e6f * inPrice + out / 1e6f * outPrice
+    val contextPct = ((inTotal + out) / 128_000f * 100).toInt()
+
+    // 官方面板可下滑关闭（AnchoredDraggable）：下拉超过 1/4 屏高即关闭，否则弹回
+    val dragY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, dragY.value.roundToInt()) }
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = ChatDimens.radiusLg,
+                            topEnd = ChatDimens.radiusLg,
+                        ),
+                    )
+                    .background(sheetBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragY.value > 320f) {
+                                    onDismiss()
+                                } else {
+                                    scope.launch { dragY.animateTo(0f) }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { dragY.animateTo(0f) }
+                            },
+                        ) { change, dragAmount ->
+                            if (dragY.value + dragAmount > 0f) {
+                                change.consume()
+                                scope.launch { dragY.snapTo(dragY.value + dragAmount) }
+                            }
+                        }
+                    }
+                    .padding(top = 8.dp, start = 20.dp, end = 20.dp)
+                    .padding(bottom = 48.dp),
+            ) {
+                // 顶部拖动条
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 18.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(colors.labelDimmed),
+                )
+
+                // 标题行：图标 + 标题 + 右侧金额
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DsIcon(
+                        vector = OfficialIcons.Usage,
+                        tint = colors.labelPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    BasicText(
+                        text = strings.usageSheetTitle,
+                        style = TextStyle(color = colors.labelPrimary, fontSize = 16.sp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    BasicText(
+                        text = "${formatCost(totalCost)} 元",
+                        style = TextStyle(
+                            color = colors.labelPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
+                BasicText(
+                    text = strings.usageSheetHint,
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+                )
+
+                // 明细卡片：输入 / 输出 两段
+                Column(
+                    modifier = Modifier
+                        .padding(top = 20.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cardBg)
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                ) {
+                    UsageRow(strings.usageInput, strings.usageUnitPrice, strings.usagePricePerMillion.replace("{price}", "1"))
+                    UsageRow(strings.usageCacheMiss, strings.usageTokensLabel, "$miss tokens")
+                    UsageRow("", strings.usageMoneyLabel, "${formatCost(miss / 1e6f * inPrice)} 元")
+                    Box(
+                        Modifier
+                            .padding(vertical = 14.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(divider),
+                    )
+                    UsageRow(strings.usageOutput, strings.usageUnitPrice, strings.usagePricePerMillion.replace("{price}", "4"))
+                    UsageRow("", strings.usageTokensLabel, "$out tokens")
+                    UsageRow("", strings.usageMoneyLabel, "${formatCost(out / 1e6f * outPrice)} 元")
+                }
+
+                // 底部：进度圈 + 上下文占用
+                Row(
+                    modifier = Modifier
+                        .padding(top = 22.dp)
+                        .align(Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UsageRing(fraction = contextPct / 100f)
+                    Spacer(Modifier.width(10.dp))
+                    BasicText(
+                        text = strings.usageContextOccupied.replace("{percent}", "$contextPct"),
+                        style = TextStyle(color = colors.labelTertiary, fontSize = 13.sp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 明细行：左标签 / 中标签 / 右值（官方三段式） */
+@Composable
+private fun UsageRow(left: String, mid: String, value: String) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier.padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = left,
+            modifier = Modifier.width(110.dp),
+            style = TextStyle(color = colors.labelPrimary, fontSize = 14.sp),
+        )
+        BasicText(
+            text = mid,
+            modifier = Modifier.width(64.dp),
+            style = TextStyle(color = colors.labelTertiary, fontSize = 14.sp),
+        )
+        BasicText(
+            text = value,
+            modifier = Modifier.weight(1f),
+            style = TextStyle(color = colors.labelPrimary, fontSize = 14.sp, textAlign = TextAlign.Right),
+        )
+    }
+}
+
+/** 上下文占用进度圈：整圈灰环 + 品牌色弧 */
+@Composable
+private fun UsageRing(fraction: Float) {
+    val colors = LocalChatColors.current
+    Canvas(Modifier.size(16.dp)) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2
+        drawCircle(color = colors.labelDimmed, style = Stroke(width = stroke))
+        if (fraction > 0f) {
+            drawArc(
+                color = colors.brandPrimary,
+                startAngle = -90f,
+                sweepAngle = 360f * fraction.coerceIn(0f, 1f),
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - stroke, size.height - stroke),
+            )
+        }
+    }
+}
+
+/** 金额格式：最多 6 位小数并去掉尾随 0（官方样式 0.001753 元） */
+private fun formatCost(value: Float): String {
+    if (value <= 0f) return "0"
+    val text = String.format(java.util.Locale.US, "%.6f", value).trimEnd('0').trimEnd('.')
+    return text
 }

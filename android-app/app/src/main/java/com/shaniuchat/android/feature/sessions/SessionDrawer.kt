@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -58,8 +62,6 @@ import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsContextMenu
 import com.shaniuchat.android.design.component.DsContextMenuItem
 import com.shaniuchat.android.design.component.DsIcon
-import com.shaniuchat.android.design.component.MoreIcon
-import com.shaniuchat.android.design.component.SearchIcon
 import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
@@ -79,12 +81,17 @@ private val EN_MONTHS = listOf(
  * + 底部用户区，宽度 300dp（官方实测 299dp）。
  *
  * 长按会话项弹出的是**锚定在项下方的浮动菜单**（官方实测形态），而非底部动作面板。
+ *
+ * 交互对齐官方（见 [DrawerState]）：面板随手指跟手位移，左滑关闭，
+ * 遮罩透明度随展开比例变化。
  */
 @Composable
 fun SessionDrawer(
     sessions: List<Session>,
     currentSessionId: String?,
     locale: AppLocale,
+    /** 抽屉开合状态：驱动面板位移、遮罩透明度与滑动关闭 */
+    state: DrawerState,
     onDismiss: () -> Unit,
     onSelect: (Session) -> Unit,
     onRename: (Session) -> Unit,
@@ -92,6 +99,8 @@ fun SessionDrawer(
     onDelete: (Session) -> Unit,
     onMultiSelect: (Session) -> Unit,
     onOpenSettings: () -> Unit,
+    /** 发起实时语音通话（官方 call_deep_seek） */
+    onStartCall: () -> Unit = {},
     /** 多选模式：标题栏显示「选择对话」并可勾选 */
     selectionMode: Boolean = false,
     /** 多选模式下已勾选的会话 id */
@@ -126,12 +135,15 @@ fun SessionDrawer(
     }
     val groups = remember(filtered) { groupSessions(filtered) }
 
-    Box(modifier.fillMaxSize()) {
-        // 遮罩：点击关闭抽屉（菜单打开时先关菜单）
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // 面板宽度为屏宽 80%（官方实测 926/1156 ≈ 0.80），跟手位移量按实际宽度换算
+        val drawerWidthPx = constraints.maxWidth.toFloat()
+
+        // 模态拦截层：官方实测没有可见的遮罩变暗，但点击主内容区域会关闭抽屉，
+        // 因此这里保持全屏可点、不绘制底色。
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color(0x99000000))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -143,15 +155,21 @@ fun SessionDrawer(
 
         Column(
             modifier = Modifier
-                .width(300.dp)
+                .fillMaxWidth(DRAWER_WIDTH_FRACTION)
                 .fillMaxHeight()
                 .background(colors.sidebarFill)
+                // 跟手位移：展开比例 0→1 对应面板从屏外左侧滑入到贴边。
+                // 用 offset（布局位移）而非 graphicsLayer：后者只改绘制，
+                // 命中区域仍留在原位，抽屉收起后会在屏幕左上角留下隐形热区。
+                .offset { IntOffset((-(1f - state.fraction) * drawerWidthPx).roundToInt(), 0) }
                 // 消费点击：否则点在侧边栏空白处会穿透到全屏遮罩，把抽屉意外关掉
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { menuAnchor = null },
                 )
+                // 开合手势统一由外层容器处理（与 Material3 一致），
+                // 这样遮罩区与面板内都能跟手拖动，避免两处手势重复接管。
                 // 背景延伸到状态栏，内容避让系统栏
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
@@ -204,6 +222,10 @@ fun SessionDrawer(
                             onLongClick = { bounds ->
                                 menuAnchor = MenuAnchor(session, bounds)
                             },
+                            // 官方实测：当前会话行尾的 ⋯ 单击即弹菜单（与长按同菜单）
+                            onMenuClick = { bounds ->
+                                menuAnchor = MenuAnchor(session, bounds)
+                            },
                         )
                     }
                 }
@@ -217,7 +239,11 @@ fun SessionDrawer(
                     onDelete = onBatchDelete,
                 )
             } else {
-                DrawerBottomBar(title = strings.appName, onMore = onOpenSettings)
+                DrawerBottomBar(
+                    title = strings.appName,
+                    onMore = onOpenSettings,
+                    onStartCall = onStartCall,
+                )
             }
         }
 
@@ -292,7 +318,11 @@ private fun DrawerSearchField(
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchIcon(tint = colors.labelTertiary)
+        DsIcon(
+            vector = OfficialIcons.Search,
+            tint = colors.labelTertiary,
+            modifier = Modifier.size(16.dp),
+        )
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
@@ -344,6 +374,7 @@ private fun DrawerSessionRow(
     onLongClick: (Rect) -> Unit,
     selectionMode: Boolean = false,
     checked: Boolean = false,
+    onMenuClick: (Rect) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val typography = LocalChatTypography.current
@@ -355,7 +386,8 @@ private fun DrawerSessionRow(
             .padding(horizontal = 8.dp)
             .height(44.dp)
             .clip(RoundedCornerShape(ChatDimens.radiusSm))
-            .background(if (selected && !selectionMode) colors.interactiveBgHover else Color.Transparent)
+            // 官方当前会话行 = 蓝灰底（#2A3141，即 chipFill）+ 品牌蓝标题 + 行尾灰色 ⋯
+            .background(if (selected && !selectionMode) colors.chipFill else Color.Transparent)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -373,10 +405,34 @@ private fun DrawerSessionRow(
             }
             BasicText(
                 text = title,
-                style = typography.small.copy(color = colors.labelPrimary, fontSize = 15.sp),
+                style = typography.small.copy(
+                    color = if (selected && !selectionMode) colors.brandText else colors.labelPrimary,
+                    fontSize = 15.sp,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (selected && !selectionMode) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onMenuClick(bounds) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsIcon(
+                        vector = OfficialIcons.Ellipsis,
+                        tint = colors.labelSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -572,35 +628,61 @@ private fun DrawerMultiSelectEntry(onClick: () -> Unit) {
 }
 
 @Composable
-private fun DrawerBottomBar(title: String, onMore: () -> Unit) {
+private fun DrawerBottomBar(
+    title: String,
+    onMore: () -> Unit,
+    onStartCall: () -> Unit,
+) {
     val colors = LocalChatColors.current
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .padding(horizontal = 16.dp),
+            .padding(start = 8.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 官方底栏：44dp 圆形头像 + 名字（间距极小），右侧 ⋯（设置）与列表右缘对齐
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(colors.bgLayer3),
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
                 text = title.take(1).uppercase(),
-                style = TextStyle(color = colors.labelSecondary, fontSize = 14.sp),
+                style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
             )
         }
         Spacer(Modifier.width(10.dp))
         BasicText(
             text = title,
-            style = TextStyle(color = colors.labelPrimary, fontSize = 16.sp),
+            style = TextStyle(color = colors.labelPrimary, fontSize = 17.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.weight(1f))
+        // 「打电话」：官方通话是会话级功能，入口与设置同级放在底部
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onStartCall,
+                )
+                .semantics { contentDescription = strings.callDeepSeek },
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(
+                vector = OfficialIcons.PhoneOutline,
+                tint = colors.labelSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
                 .size(36.dp)
@@ -612,7 +694,11 @@ private fun DrawerBottomBar(title: String, onMore: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            MoreIcon(tint = colors.labelSecondary)
+            DsIcon(
+                vector = OfficialIcons.Ellipsis,
+                tint = colors.labelSecondary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

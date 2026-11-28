@@ -1,13 +1,15 @@
 package com.shaniuchat.android.feature.chat
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,11 +32,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,38 +53,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.shaniuchat.android.R
 import com.shaniuchat.android.core.AppGraph
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
 import com.shaniuchat.android.design.component.DsAlertDialog
-import com.shaniuchat.android.design.component.DsButton
 import com.shaniuchat.android.design.component.DsIcon
-import com.shaniuchat.android.design.component.DsButtonSize
 import com.shaniuchat.android.design.component.DsInputDialog
 import com.shaniuchat.android.design.component.DsToastHost
-import com.shaniuchat.android.design.component.MenuIcon
-import com.shaniuchat.android.design.component.PlusIcon
 import com.shaniuchat.android.design.component.rememberDsToastState
 import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.domain.model.Session
+import com.shaniuchat.android.feature.sessions.DRAWER_WIDTH_FRACTION
 import com.shaniuchat.android.feature.sessions.SessionDrawer
 import com.shaniuchat.android.feature.sessions.SessionsViewModel
+import com.shaniuchat.android.feature.sessions.rememberDrawerState
 import kotlinx.coroutines.delay
 
 /**
  * 主页。
  *
  * 结构对齐官方：左上汉堡打开侧边栏、右上「开启新对话」、中央欢迎内容或会话内容。
- * 会话内容的消息区与发送逻辑在 P3 接入，此处先给出完整的视觉骨架。
+ * 只在已配置 API Key 时可达（未配置时由启动门槛页拦截，等价官方登录页）。
  */
 @Composable
 fun HomeScreen(
-    hasApiKey: Boolean,
     onOpenSettings: () -> Unit,
+    /** 发起实时语音通话 */
+    onStartCall: () -> Unit = {},
     viewModel: SessionsViewModel = viewModel(),
     chatViewModel: ChatViewModel = viewModel(),
 ) {
@@ -85,10 +94,18 @@ fun HomeScreen(
     val current = sessions.firstOrNull { it.id == viewModel.currentSessionId }
 
     LaunchedEffect(viewModel.currentSessionId) {
-        viewModel.currentSessionId?.let { chatViewModel.open(it) }
+        val id = viewModel.currentSessionId
+        if (id == null) {
+            // 当前会话被删除（或多选删除）：回到主页欢迎态
+            chatViewModel.close()
+        } else {
+            chatViewModel.open(id)
+        }
     }
 
-    var drawerOpen by remember { mutableStateOf(false) }
+    // 侧边栏：任意位置横向滑动开合，主内容随抽屉同步右移（官方 push 效果）
+    val drawer = rememberDrawerState()
+    val density = LocalDensity.current
     // 多选模式：官方形态是侧边栏标题换成「选择对话」，条目前带圆圈，底部换操作栏
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -99,37 +116,101 @@ fun HomeScreen(
     var pendingOverlay by remember { mutableStateOf<Overlay?>(null) }
     val toast = rememberDsToastState()
 
+    // 点击输入区以外的位置时收起键盘（原生常见做法：清焦点 + 隐藏 IME）。
+    // 挂在全屏根节点上，顶栏、聊天空白处点击都能收起；
+    // 落在输入区内的点击不处理，否则点输入框会刚聚焦就被清掉。
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var inputArea by remember { mutableStateOf<Rect?>(null) }
+    // 本节点在根坐标系里的位置：用于把输入区位置换算到本节点的局部坐标
+    var rootBounds by remember { mutableStateOf(Rect.Zero) }
+    // 抽屉宽度 = 屏宽 80%（官方实测 926/1156），主内容同步右移同样距离
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val drawerWidthPx = with(density) { (screenWidth * DRAWER_WIDTH_FRACTION).toPx() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.chatFill),
+            .background(colors.chatFill)
+            .onGloballyPositioned { rootBounds = it.boundsInRoot() }
+            // 官方手势：屏幕任意位置横向滑动即可开合侧边栏（不限于左边缘），
+            // 与 Material3 ModalNavigationDrawer 挂在容器上的 anchoredDraggable 一致。
+            // 用官方 draggable 处理方向判定与事件消费，避免手写循环与列表滚动竞争；
+            // 面板跟手移动，松手按位置与甩动速度吸附到开/关。
+            .draggable(
+                state = rememberDraggableState { delta ->
+                    drawer.dragTo(drawer.fraction + delta / drawerWidthPx)
+                },
+                orientation = Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    // 速度 px/s 换算成 dp/s，与 Material3 的 400dp 阈值同量纲
+                    drawer.settle(velocity / density.density)
+                },
+            )
+            // 点击别处收起键盘：只处理「按下后未明显移动」的点击，
+            // 滚动/长按不受影响；不消费事件，子节点点击照常工作。
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // 按下点落在输入区内则不处理（输入区是根坐标，需换算到本节点局部坐标）
+                    inputArea?.let { area ->
+                        val local = area.translate(-rootBounds.left, -rootBounds.top)
+                        if (local.contains(down.position)) return@awaitEachGesture
+                    }
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true
+                            break
+                        }
+                    }
+                    if (!moved) {
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                }
+            },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                // 官方 push 效果：抽屉展开时主内容整体同步右移，无缩放、无遮罩变暗。
+                // 用 graphicsLayer 只改绘制，不触发重组/重排。
+                .graphicsLayer { translationX = drawer.fraction * drawerWidthPx },
         ) {
             HomeTopBar(
                 title = current?.title?.takeIf { it.isNotBlank() },
-                onMenu = { drawerOpen = true },
-                onNewChat = viewModel::createSession,
+                onMenu = { drawer.open() },
+                onNewChat = { viewModel.createSession() },
                 onToggleAutoRead = { toast.show(strings.autoReadAloud) },
             )
 
-            if (current == null) {
-                WelcomeContent(
-                    hasApiKey = hasApiKey,
-                    strings = strings,
-                    onStart = onOpenSettings,
-                )
-            } else {
-                ChatContent(
-                    viewModel = chatViewModel,
-                    onCopyText = { toast.show(strings.copied) },
-                    onOpenUrl = { url -> openUrl(context, url) },
-                    onShowToast = { toast.show(it) },
-                )
-            }
+            // 主页即新对话（官方形态）：没有当前会话时也始终显示输入区，
+            // 首条发送隐式创建会话；hero 用鲸鱼+欢迎语替代空会话的灰色提示
+            ChatContent(
+                viewModel = chatViewModel,
+                onCopyText = { toast.show(strings.copied) },
+                onOpenUrl = { url -> openUrl(context, url) },
+                onShowToast = { toast.show(it) },
+                // 上报输入区位置：根节点据此判断点击是否落在输入区
+                onInputAreaChange = { inputArea = it },
+                hero = if (current == null) {
+                    { WelcomeHero(strings = strings) }
+                } else {
+                    null
+                },
+                onSend = if (current == null) {
+                    {
+                        viewModel.createSession { chatViewModel.bindAndSend(it.id) }
+                    }
+                } else {
+                    null
+                },
+            )
         }
 
         // 录音浮层挂在窗口最外层：官方的光晕一直铺到屏幕最下沿，
@@ -143,15 +224,16 @@ fun HomeScreen(
             )
         }
 
-        if (drawerOpen) {
+        if (drawer.visible) {
             SessionDrawer(
                 sessions = sessions,
                 currentSessionId = viewModel.currentSessionId,
                 locale = settings?.locale ?: AppLocale.ZH_CN,
-                onDismiss = { drawerOpen = false },
+                state = drawer,
+                onDismiss = { drawer.close() },
                 onSelect = {
                     viewModel.open(it)
-                    drawerOpen = false
+                    drawer.close()
                 },
                 onRename = { overlay = Overlay.Rename(it) },
                 onTogglePin = viewModel::togglePin,
@@ -186,8 +268,12 @@ fun HomeScreen(
                     if (count > 0) overlay = Overlay.BatchDelete(count)
                 },
                 onOpenSettings = {
-                    drawerOpen = false
+                    drawer.close()
                     onOpenSettings()
+                },
+                onStartCall = {
+                    drawer.close()
+                    onStartCall()
                 },
             )
         }
@@ -310,7 +396,11 @@ private fun HomeTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircleIconSlot(onClick = onMenu) {
-            MenuIcon(tint = colors.labelPrimary)
+            DsIcon(
+                vector = OfficialIcons.Menu,
+                tint = colors.labelPrimary,
+                modifier = Modifier.size(24.dp),
+            )
         }
         Spacer(Modifier.width(ChatDimens.spaceXs))
         BasicText(
@@ -324,16 +414,20 @@ private fun HomeTopBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // 顶栏右侧依次为「自动朗读」与「开启新对话」
+        // 顶栏右侧依次为「自动朗读」与「开启新对话」；图标均为官方 APK 提取的矢量
         CircleIconSlot(onClick = onToggleAutoRead) {
             DsIcon(
                 vector = OfficialIcons.MuteAudio,
                 tint = colors.labelPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
         CircleIconSlot(onClick = onNewChat) {
-            PlusIcon(tint = colors.labelPrimary)
+            DsIcon(
+                vector = OfficialIcons.NewChat,
+                tint = colors.labelPrimary,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -356,45 +450,30 @@ private fun CircleIconSlot(onClick: () -> Unit, content: @Composable () -> Unit)
     }
 }
 
+/** 主页欢迎态 hero：鲸鱼 + 欢迎语（官方欢迎页的居中内容） */
 @Composable
-private fun ColumnScope.WelcomeContent(
-    hasApiKey: Boolean,
-    strings: Strings,
-    onStart: () -> Unit,
-) {
+private fun WelcomeHero(strings: Strings) {
     val colors = LocalChatColors.current
+    // 撑满宽度再内部居中：字号缩放下窄宽度子项在容器里的居中会错位（同灰色提示分支的处理）
     Column(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Image(
-            painter = painterResource(R.drawable.logo),
-            contentDescription = null,
-            modifier = Modifier
-                .size(88.dp)
-                .clip(CircleShape),
+        // 官方欢迎页：鲸鱼 Logo（chat_welcome_logo，实测渲染 38.7x29.3dp）+ 20sp 欢迎语
+        DsIcon(
+            vector = OfficialIcons.Whale,
+            tint = colors.brandPrimary,
+            modifier = Modifier.size(width = 39.dp, height = 29.dp),
         )
-        Spacer(Modifier.height(ChatDimens.spaceXxl))
+        Spacer(Modifier.height(19.dp))
         BasicText(
             text = strings.welcomeMessageChat250808,
             style = TextStyle(
                 color = colors.labelPrimary,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Medium,
             ),
         )
-        if (!hasApiKey) {
-            Spacer(Modifier.height(ChatDimens.spaceXxl))
-            DsButton(
-                text = strings.apiKeyStart,
-                onClick = onStart,
-                size = DsButtonSize.Large,
-            )
-        }
     }
 }
 

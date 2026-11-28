@@ -53,6 +53,29 @@ interface Strings {
     val messageContinue: String
     /** 输入框上方的编辑态提示 */
     val editingHint: String
+    /** 气泡点击进入的编辑态标题（官方实测「修改输入」） */
+    val editInputTitle: String
+    /** 操作栏「本轮用量」图标的内容描述 */
+    val messageUsage: String
+    /** AI 回复长按菜单 */
+    val like: String
+    val dislike: String
+    val readAloud: String
+    val share: String
+
+    // 本轮用量面板（官方动作栏「本轮用量」图标对应的底部面板）
+    val usageSheetTitle: String
+    val usageSheetHint: String
+    val usageInput: String
+    val usageOutput: String
+    val usageUnitPrice: String
+    val usageTokensLabel: String
+    val usageMoneyLabel: String
+    val usageCacheMiss: String
+    /** 带 {price} 占位，如「1 元 / 百万 tokens」 */
+    val usagePricePerMillion: String
+    /** 带 {percent} 占位 */
+    val usageContextOccupied: String
 
     // 设置页
     val settingDialogAsideGeneralOptionLabel: String
@@ -79,6 +102,9 @@ interface Strings {
     val apiKeyPlaceholder: String
     val apiKeyVerifying: String
     val apiKeyInvalid: String
+
+    /** 启动门槛页（等价官方登录页）的主按钮 */
+    val gateStartButton: String
 
     /** 校验通过并已加密保存 */
     val apiKeySaved: String
@@ -185,6 +211,103 @@ interface Strings {
     /** 上传附件按钮的无障碍标签 */
     val uploadFile: String
 
+    // 实时语音通话（官方 call_* 资源，全部取自官方文案表）
+    /** 通话入口 */
+    val callDeepSeek: String
+
+    /** 通话中状态（带对方名） */
+    fun callInProgress(name: String): String
+
+    /** 接通中 */
+    val callConnecting: String
+
+    /** 正在聆听（官方 `call_listening_hint`） */
+    val callListening: String
+
+    /** 正在思考 */
+    val callThinking: String
+
+    /** 说话或轻触打断 */
+    val callInterruptHint: String
+
+    /** 通话中（通知副标题） */
+    val inCall: String
+
+    /** 结束通话 */
+    val endCall: String
+
+    /** 挂断 */
+    val hangUpCall: String
+
+    /** 重拨 */
+    val redialCall: String
+
+    /** 通话已结束 */
+    val callEndedTitle: String
+
+    /** 是否挂断当前通话？ */
+    val confirmEndCall: String
+
+    /** 显示通话字幕 */
+    val showCallCaptions: String
+
+    /** 收起通话字幕 */
+    val hideCallCaptions: String
+
+    /** 通话设置 */
+    val callSettings: String
+
+    /** 服务异常，通话中断 */
+    val callServiceErrorTitle: String
+
+    /** 服务暂时异常，本次通话已结束，请稍后重新拨打 */
+    val callServiceErrorDescription: String
+
+    /** 网络异常，请挂断后重新拨打 */
+    val callNetworkErrorToast: String
+
+    /** 通话服务异常，请稍后重试 */
+    val callServiceUnavailableToast: String
+
+    /** 正在通话中，请挂断后再操作 */
+    val callAlreadyInProgressToast: String
+
+    /** 其他设备正在通话中，请挂断后再操作 */
+    val callActiveOnOtherDeviceToast: String
+
+    /** 你已在其他设备上接通电话 */
+    val callAnsweredOnAnotherDevice: String
+
+    /** 长时间未听到声音，请重新拨打 */
+    val callNoAudioTitle: String
+
+    /** 如需继续对话，请重新拨打 */
+    val callNoAudioDescription: String
+
+    /** 通话时长已达今日上限 */
+    val dailyCallLimitTitle: String
+
+    /** 如需继续对话，请明天再拨打 */
+    val dailyCallLimitDescription: String
+
+    /** 需要麦克风权限才能通话，请在设置中开启 */
+    val microphonePermissionRequiredToast: String
+
+    /** 该账号正在通话的设备过多，请重试 */
+    val tooManyActiveCallDevices: String
+
+    /** 已被其他应用打断 */
+    val callInterruptedByAnotherAppToast: String
+
+    /** 你已静音 */
+    val microphoneMutedToast: String
+
+    /** 打开麦克风 */
+    val turnOnMicrophone: String
+
+    /** 关闭麦克风 */
+    val turnOffMicrophone: String
+
     // 字体大小（官方 font size 页）
     val settingsItemFontSize: String
     val fontSizePreview: String
@@ -253,6 +376,23 @@ object ZhStrings : Strings {
     override val messagePressEditToBranch = "修改并创建分支"
     override val messageContinue = "继续生成"
     override val editingHint = "修改"
+    override val editInputTitle = "修改输入"
+    override val messageUsage = "本轮用量"
+    override val like = "喜欢"
+    override val dislike = "不喜欢"
+    override val readAloud = "朗读"
+    override val share = "分享"
+
+    override val usageSheetTitle = "本轮消耗额度"
+    override val usageSheetHint = "按「空闲时段」价格估算"
+    override val usageInput = "输入"
+    override val usageOutput = "输出"
+    override val usageUnitPrice = "单价"
+    override val usageTokensLabel = "用量"
+    override val usageMoneyLabel = "金额"
+    override val usageCacheMiss = "缓存未命中"
+    override val usagePricePerMillion = "{price} 元 / 百万 tokens"
+    override val usageContextOccupied = "截止到本轮，上下文已占用 {percent}%"
 
     override val settingDialogAsideGeneralOptionLabel = "通用设置"
     override val settingDialogAsideDataOptionLabel = "数据管理"
@@ -264,12 +404,13 @@ object ZhStrings : Strings {
     override val settingsValueConfigured = "已配置"
     override val settingsValueNotConfigured = "未配置"
     override val settingsLocalePreference = "语言"
-    override val settingsLocaleZhCN = "简体中文"
-    override val settingsLocaleEnUS = "English"
+    override val settingsLocaleZhCN = "中文 (简体中文)"
+    override val settingsLocaleEnUS = "English (United States)"
     override val avatarMenuSettingsDialogThemeItemLabel = "外观"
     override val avatarMenuSettingsDialogThemeSelectLightOption = "浅色"
     override val avatarMenuSettingsDialogThemeSelectDarkOption = "深色"
-    override val avatarMenuSettingsDialogThemeSelectSystemOption = "跟随系统"
+    // 官方外观值为「系统」（app_color_scheme_system），不是「跟随系统」
+    override val avatarMenuSettingsDialogThemeSelectSystemOption = "系统"
 
     override val apiKeyStart = "输入 API Key 开始使用"
     override val apiKeyEdit = "修改 API Key"
@@ -277,6 +418,7 @@ object ZhStrings : Strings {
     override val apiKeyVerifying = "正在验证..."
     override val apiKeyInvalid = "API Key 无效，请检查后重试"
     override val apiKeySaved = "API Key 已保存"
+    override val gateStartButton = "开始使用"
     override fun apiKeyVerificationFailed(message: String) = "校验失败：$message"
 
     override val sessionEmptyTitle = "暂无对话"
@@ -307,7 +449,8 @@ object ZhStrings : Strings {
     override val groupLast7Days = "7 天内"
     override val groupLast30Days = "30 天内"
 
-    override val welcomeMessageChat250808 = "嗨！今天想聊些什么？"
+    // 官方 2.10.0 实测欢迎语（arsc 基线里的 welcome_message_title_unified 已被线上文案替代）
+    override val welcomeMessageChat250808 = "你好，我能帮什么忙吗？"
     override val chatInputPlaceholder = "发消息或按住说话"
     override val aiDisclaimer = "回答由 AI 生成，仅供参考"
     override val deepThinking = "深度思考"
@@ -331,6 +474,38 @@ object ZhStrings : Strings {
     override val voiceNetworkError = "网络异常，请稍后再试"
     override val voiceSendError = "语音发送失败"
     override val uploadFile = "上传文件"
+    override val callDeepSeek = "打电话"
+    override fun callInProgress(name: String) = "通话中 $name"
+    override val callConnecting = "接通中"
+    override val callListening = "正在聆听"
+    override val callThinking = "正在思考"
+    override val callInterruptHint = "说话或轻触打断"
+    override val inCall = "通话中"
+    override val endCall = "结束通话"
+    override val hangUpCall = "挂断"
+    override val redialCall = "重拨"
+    override val callEndedTitle = "通话已结束"
+    override val confirmEndCall = "是否挂断当前通话？"
+    override val showCallCaptions = "显示通话字幕"
+    override val hideCallCaptions = "收起通话字幕"
+    override val callSettings = "通话设置"
+    override val callServiceErrorTitle = "服务异常，通话中断"
+    override val callServiceErrorDescription = "服务暂时异常，本次通话已结束，请稍后重新拨打"
+    override val callNetworkErrorToast = "网络异常，请挂断后重新拨打"
+    override val callServiceUnavailableToast = "通话服务异常，请稍后重试"
+    override val callAlreadyInProgressToast = "正在通话中，请挂断后再操作"
+    override val callActiveOnOtherDeviceToast = "其他设备正在通话中，请挂断后再操作"
+    override val callAnsweredOnAnotherDevice = "你已在其他设备上接通电话"
+    override val callNoAudioTitle = "长时间未听到声音，请重新拨打"
+    override val callNoAudioDescription = "如需继续对话，请重新拨打"
+    override val dailyCallLimitTitle = "通话时长已达今日上限"
+    override val dailyCallLimitDescription = "如需继续对话，请明天再拨打"
+    override val microphonePermissionRequiredToast = "需要麦克风权限才能通话，请在设置中开启"
+    override val tooManyActiveCallDevices = "该账号正在通话的设备过多，请重试"
+    override val callInterruptedByAnotherAppToast = "已被其他应用打断"
+    override val microphoneMutedToast = "你已静音"
+    override val turnOnMicrophone = "打开麦克风"
+    override val turnOffMicrophone = "关闭麦克风"
     override val settingsItemFontSize = "字体大小"
     override val fontSizePreview = "预览文字大小"
     override val fontSizeHint = "你可以拖动滑块来调整字体大小。"
@@ -392,6 +567,23 @@ object EnStrings : Strings {
     override val messagePressEditToBranch = "Edit to branch"
     override val messageContinue = "Continue"
     override val editingHint = "Edit"
+    override val editInputTitle = "Edit input"
+    override val messageUsage = "Usage"
+    override val like = "Like"
+    override val dislike = "Dislike"
+    override val readAloud = "Read aloud"
+    override val share = "Share"
+
+    override val usageSheetTitle = "Usage this round"
+    override val usageSheetHint = "Estimated at off-peak pricing"
+    override val usageInput = "Input"
+    override val usageOutput = "Output"
+    override val usageUnitPrice = "Unit price"
+    override val usageTokensLabel = "Tokens"
+    override val usageMoneyLabel = "Cost"
+    override val usageCacheMiss = "Cache miss"
+    override val usagePricePerMillion = "¥{price} / 1M tokens"
+    override val usageContextOccupied = "Up to this round, {percent}% of context used"
 
     override val settingDialogAsideGeneralOptionLabel = "General"
     override val settingDialogAsideDataOptionLabel = "Data"
@@ -403,8 +595,8 @@ object EnStrings : Strings {
     override val settingsValueConfigured = "Configured"
     override val settingsValueNotConfigured = "Not set"
     override val settingsLocalePreference = "Language"
-    override val settingsLocaleZhCN = "简体中文"
-    override val settingsLocaleEnUS = "English"
+    override val settingsLocaleZhCN = "中文 (简体中文)"
+    override val settingsLocaleEnUS = "English (United States)"
     override val avatarMenuSettingsDialogThemeItemLabel = "Appearance"
     override val avatarMenuSettingsDialogThemeSelectLightOption = "Light"
     override val avatarMenuSettingsDialogThemeSelectDarkOption = "Dark"
@@ -416,6 +608,7 @@ object EnStrings : Strings {
     override val apiKeyVerifying = "Verifying…"
     override val apiKeyInvalid = "Invalid API key. Please check and try again."
     override val apiKeySaved = "API key saved"
+    override val gateStartButton = "Get started"
     override fun apiKeyVerificationFailed(message: String) = "Verification failed: $message"
 
     override val sessionEmptyTitle = "No conversations yet"
@@ -453,7 +646,7 @@ object EnStrings : Strings {
     override val groupLast7Days = "Previous 7 days"
     override val groupLast30Days = "Previous 30 days"
 
-    override val welcomeMessageChat250808 = "Hi! What would you like to chat about?"
+    override val welcomeMessageChat250808 = "Hello, how can I help you?"
     override val chatInputPlaceholder = "Type a message or hold to speak"
     override val aiDisclaimer = "Answers are generated by AI and for reference only"
     override val deepThinking = "Deep thinking"
@@ -477,6 +670,43 @@ object EnStrings : Strings {
     override val voiceNetworkError = "Network error. Please try again later."
     override val voiceSendError = "Failed to send voice message"
     override val uploadFile = "Upload file"
+    override val callDeepSeek = "Call DeepSeek"
+    override fun callInProgress(name: String) = "In call $name"
+    override val callConnecting = "Connecting"
+    override val callListening = "Listening"
+    override val callThinking = "Thinking"
+    override val callInterruptHint = "Speak or tap to interrupt"
+    override val inCall = "In call"
+    override val endCall = "End call"
+    override val hangUpCall = "Hang up"
+    override val redialCall = "Redial"
+    override val callEndedTitle = "Call ended"
+    override val confirmEndCall = "End the current call?"
+    override val showCallCaptions = "Show captions"
+    override val hideCallCaptions = "Hide captions"
+    override val callSettings = "Call settings"
+    override val callServiceErrorTitle = "Call ended due to a service error"
+    override val callServiceErrorDescription =
+        "The service is temporarily unavailable. Please try calling again later."
+    override val callNetworkErrorToast = "Network error. End the call and try again."
+    override val callServiceUnavailableToast = "Call service unavailable. Please try again later."
+    override val callAlreadyInProgressToast =
+        "You're currently on a call. End it before continuing."
+    override val callActiveOnOtherDeviceToast =
+        "A call is active on another device. End it before continuing."
+    override val callAnsweredOnAnotherDevice = "You've answered the call on another device."
+    override val callNoAudioTitle = "No audio detected for a while. Please call again."
+    override val callNoAudioDescription = "Please call again to continue."
+    override val dailyCallLimitTitle = "Today's call limit reached"
+    override val dailyCallLimitDescription = "Please call again tomorrow to continue."
+    override val microphonePermissionRequiredToast =
+        "Microphone access is required for calls. Enable it in Settings."
+    override val tooManyActiveCallDevices =
+        "Too many devices are currently on a call with this account. Please try again."
+    override val callInterruptedByAnotherAppToast = "Interrupted by another app"
+    override val microphoneMutedToast = "You're muted."
+    override val turnOnMicrophone = "Turn on microphone"
+    override val turnOffMicrophone = "Turn off microphone"
     override val settingsItemFontSize = "Font size"
     override val fontSizePreview = "Preview text size"
     override val fontSizeHint = "Drag the slider to adjust the text size."

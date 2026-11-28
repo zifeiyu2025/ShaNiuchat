@@ -174,7 +174,8 @@ val LightChatColors = ChatColors(
     // 对话页底色（浅色与设置页同底）
     chatFill = Neutral00,
     chatBodyText = AppLightText,
-    bubble = AppBrandSoft,
+    // 用户气泡实测（官方 2.10.0 浅色）：#EEF3FD ≈ demo 的 Blue50 #EDF3FE
+    bubble = Blue50,
     composerFill = AppLightCard,
     inputMajor = AppLightCard,
     selector = AppLightBg,
@@ -241,7 +242,8 @@ val DarkChatColors = ChatColors(
     // 官方对话页比设置页更暗一层（实测 #0F0F0F vs #1E1E1E），正文为带蓝调的 #E1E2EB
     chatFill = Color(0xFF0F0F0F),
     chatBodyText = Color(0xFFE1E2EB),
-    bubble = AppDarkCard,
+    // 用户气泡实测（官方 2.10.0 深色）：#333333，比设置页卡片 #292929 亮
+    bubble = Color(0xFF333333),
     // 官方输入卡片实测 #242424，与设置页卡片 #292929 不同
     composerFill = Color(0xFF242424),
     inputMajor = AppDarkCard,
