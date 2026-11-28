@@ -13,6 +13,9 @@ interface SessionDao {
     @Query("SELECT * FROM sessions ORDER BY pinned DESC, updatedAt DESC")
     fun observeAll(): Flow<List<SessionEntity>>
 
+    @Query("SELECT * FROM sessions ORDER BY pinned DESC, updatedAt DESC")
+    suspend fun listAll(): List<SessionEntity>
+
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun findById(id: String): SessionEntity?
 

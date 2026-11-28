@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import com.shaniuchat.android.core.AppGraph
 import com.shaniuchat.android.core.i18n.LocalStrings
@@ -18,6 +19,7 @@ import com.shaniuchat.android.core.i18n.stringsFor
 import com.shaniuchat.android.design.theme.ChatTheme
 import com.shaniuchat.android.design.theme.ThemeMode
 import com.shaniuchat.android.feature.chat.HomeScreen
+import com.shaniuchat.android.feature.settings.DataManagementScreen
 import com.shaniuchat.android.feature.settings.SettingsScreen
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
 private object Route {
     const val WELCOME = "welcome"
     const val SETTINGS = "settings"
+    const val DATA_MANAGEMENT = "data_management"
 }
 
 /**
@@ -60,13 +63,25 @@ private object Route {
 @androidx.compose.runtime.Composable
 private fun AppRoot(hasApiKey: Boolean) {
     var route by rememberSaveable { mutableStateOf(Route.WELCOME) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     BackHandler(enabled = route != Route.WELCOME) {
         route = Route.WELCOME
     }
 
     when (route) {
-        Route.SETTINGS -> SettingsScreen(onBack = { route = Route.WELCOME })
+        Route.SETTINGS -> SettingsScreen(
+            onBack = { route = Route.WELCOME },
+            onOpenDataManagement = { route = Route.DATA_MANAGEMENT },
+        )
+
+        Route.DATA_MANAGEMENT -> DataManagementScreen(
+            onBack = { route = Route.SETTINGS },
+            onDeleteAll = {
+                scope.launch { AppGraph.chatRepository.deleteAll() }
+                route = Route.SETTINGS
+            },
+        )
         else -> HomeScreen(
             hasApiKey = hasApiKey,
             onOpenSettings = { route = Route.SETTINGS },

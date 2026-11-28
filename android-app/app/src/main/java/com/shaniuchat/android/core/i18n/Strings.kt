@@ -184,6 +184,17 @@ interface Strings {
     /** 上传附件按钮的无障碍标签 */
     val uploadFile: String
 
+    // 数据管理（官方 data_controls / export_all_label / profile_delete_all_chat_button）
+    val dataManagement: String
+    val exportAllHistory: String
+    val importHistory: String
+    val deleteAllHistory: String
+    val deleteAllHistoryConfirm: String
+    val deleteAllHistoryDescription: String
+    fun exportSucceeded(count: Int): String
+    fun importSucceeded(count: Int): String
+    val importFailed: String
+
     /** @param seconds 距离录音自动结束的剩余秒数 */
     fun recordRemainingSeconds(seconds: Int): String
 
@@ -301,6 +312,16 @@ object ZhStrings : Strings {
     override val voiceNetworkError = "网络异常，请稍后再试"
     override val voiceSendError = "语音发送失败"
     override val uploadFile = "上传文件"
+    override val dataManagement = "数据管理"
+    override val exportAllHistory = "导出所有历史对话"
+    override val importHistory = "导入历史对话"
+    override val deleteAllHistory = "删除所有历史对话"
+    override val deleteAllHistoryConfirm = "删除所有历史对话"
+    override val deleteAllHistoryDescription =
+        "删除后，所有对话将被清除且无法恢复，由这些对话生成的分享链接也将失效。"
+    override fun exportSucceeded(count: Int) = "已导出 $count 个对话"
+    override fun importSucceeded(count: Int) = "已导入 $count 个对话"
+    override val importFailed = "导入失败，请检查文件格式"
     override fun recordRemainingSeconds(seconds: Int) = "录音将在 $seconds 秒后结束"
 
     override val apiKeyInvalidRetry = "API Key 无效，请更换后重试"
@@ -423,6 +444,17 @@ object EnStrings : Strings {
     override val voiceNetworkError = "Network error. Please try again later."
     override val voiceSendError = "Failed to send voice message"
     override val uploadFile = "Upload file"
+    override val dataManagement = "Data management"
+    override val exportAllHistory = "Export data"
+    override val importHistory = "Import chat history"
+    override val deleteAllHistory = "Delete all chats"
+    override val deleteAllHistoryConfirm = "Delete all chats"
+    override val deleteAllHistoryDescription =
+        "Once deleted, all chats will be cleared and cannot be recovered. " +
+            "Shared links from these chats will also be invalid."
+    override fun exportSucceeded(count: Int) = "Exported $count chats"
+    override fun importSucceeded(count: Int) = "Imported $count chats"
+    override val importFailed = "Import failed. Please check the file format."
     override fun recordRemainingSeconds(seconds: Int) = "Recording will end in $seconds seconds"
 
     override val apiKeyInvalidRetry = "Invalid API key. Please change it and try again."

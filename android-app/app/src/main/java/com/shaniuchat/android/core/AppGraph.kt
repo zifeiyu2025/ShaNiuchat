@@ -8,6 +8,7 @@ import com.shaniuchat.android.data.remote.AsrApi
 import com.shaniuchat.android.data.remote.FilesApi
 import com.shaniuchat.android.data.remote.ModelsApi
 import com.shaniuchat.android.data.remote.TtsApi
+import com.shaniuchat.android.data.repo.ArchiveRepository
 import com.shaniuchat.android.data.repo.ChatRepository
 import com.shaniuchat.android.data.repo.MessageRepository
 
@@ -33,6 +34,9 @@ object AppGraph {
     lateinit var messageRepository: MessageRepository
         private set
 
+    lateinit var archiveRepository: ArchiveRepository
+        private set
+
     lateinit var anthropicApi: AnthropicApi
         private set
 
@@ -53,6 +57,7 @@ object AppGraph {
         val db = ChatDatabase.build(app)
         chatRepository = ChatRepository(db)
         messageRepository = MessageRepository(db)
+        archiveRepository = ArchiveRepository(db)
         anthropicApi = AnthropicApi()
         ttsApi = TtsApi()
         filesApi = FilesApi()

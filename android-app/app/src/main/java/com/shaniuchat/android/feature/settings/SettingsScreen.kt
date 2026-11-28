@@ -52,6 +52,7 @@ private enum class PickerKind { None, Locale, Theme }
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenDataManagement: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val strings = LocalStrings.current
@@ -96,6 +97,11 @@ fun SettingsScreen(
                             strings.settingsValueNotConfigured
                         },
                         onClick = { showKeyDialog = true },
+                    )
+                    DsSettingsRow(
+                        title = strings.dataManagement,
+                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        onClick = onOpenDataManagement,
                     )
                 }
 
