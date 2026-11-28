@@ -116,28 +116,18 @@ class MessageRepository(private val db: ChatDatabase) {
     }
 
     /**
-     * 就地改写一条用户提问的正文，并丢弃它之后的所有分支。
+     * 丢弃某个节点之后的对话，但保留它的直接回答。
      *
-     * 对应官方的「修改」：原消息保留（正文被替换），其后的回答与后续对话全部清除，
-     * 之后以新正文重新发一轮。若要保留原分支，用 [append] 建兄弟节点即可。
-     *
-     * @return 被丢弃的消息 id
+     * 对应官方「修改」：旧提问与旧回答作为可切回的版本保留，
+     * 旧回答之后的后续轮次整棵删除（切回旧版本时只看到那一问一答）。
      */
-    suspend fun replaceUserContent(
-        sessionId: String,
-        messageId: String,
-        content: String,
-    ): List<String> {
-        val entity = messageDao.findById(messageId) ?: return emptyList()
-        val message = MessageCodec.decode(entity.payload) as? UserMessage ?: return emptyList()
-        messageDao.updatePayload(messageId, MessageCodec.encode(message.copy(content = content)))
-
-        val descendants = subtreeIds(sessionId, messageId)
+    suspend fun dropFollowingTurns(sessionId: String, messageId: String) {
+        val entity = messageDao.findById(messageId) ?: return
+        val answerId = entity.selectedChildId ?: return
+        val descendants = subtreeIds(sessionId, answerId)
         if (descendants.isNotEmpty()) {
             messageDao.deleteByIds(descendants)
-            messageDao.setSelectedChild(messageId, null)
         }
-        return descendants
     }
 
     /** 丢弃一批消息（连同它们在父节点上的引用） */

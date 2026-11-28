@@ -591,6 +591,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun startEdit(message: UserMessage, mode: EditMode) {
         if (streaming) return
+        // 已经在编辑同一条：不重复进入（否则会把当前正文当成"进入前草稿"）
+        if (editTarget?.messageId == message.id) return
         // 官方实测：取消编辑会恢复「进入编辑前」的输入框内容（草稿保留），
         // 因此把当时的 input 一并存进 editTarget
         editTarget = EditTarget(message.id, mode, message.content, previousInput = input)
@@ -608,10 +610,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 提交编辑：以新正文重新发一轮。
+     * 提交编辑：以新正文重新发一轮，并保留旧版本供切换。
      *
-     * - REPLACE：原提问就地改写，其后的回答与后续对话全部丢弃
-     * - BRANCH：原提问保留，新提问作为同一父节点下的兄弟分支，原对话仍可切回
+     * - REPLACE：旧提问与旧回答保留为版本，旧回答之后的后续对话丢弃
+     * - BRANCH：旧分支完整保留，切回旧版本可看到全部后续对话
      */
     fun submitEdit() {
         val sid = sessionId ?: return
@@ -634,38 +636,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         failure = null
 
         job = viewModelScope.launch {
-            when (target.mode) {
-                EditMode.REPLACE -> {
-                    msgRepo.replaceUserContent(sid, original.id, text)
-                    val question = original.copy(content = text)
-                    val reply = newReply(question.id)
-                    msgRepo.append(sid, reply)
-                    val historyBefore = current.take(index)
-                    val visible = historyBefore + question + reply
-                    messages = visible
-                    branchMap = awaitBranchMap(sid, visible)
-                    runStream(sid, historyBefore, question, reply)
-                }
-
-                EditMode.BRANCH -> {
-                    val question = UserMessage(
-                        id = UUID.randomUUID().toString(),
-                        parentId = original.parentId,
-                        createdAt = System.currentTimeMillis(),
-                        content = text,
-                        files = original.files,
-                    )
-                    val reply = newReply(question.id)
-                    msgRepo.append(sid, question)
-                    msgRepo.append(sid, reply)
-                    // 历史里保留原提问：它缺少配对的回答，不会进入请求上下文
-                    val historyBefore = current.take(index + 1)
-                    val visible = historyBefore + question + reply
-                    messages = visible
-                    branchMap = awaitBranchMap(sid, visible)
-                    runStream(sid, historyBefore, question, reply)
-                }
+            // 两种模式都生成一条新的提问版本（与旧提问同父），这样气泡下会出现
+            // 「‹ 1 / 2 ›」修改次数切换器，旧版本随时可以切回
+            val question = UserMessage(
+                id = UUID.randomUUID().toString(),
+                parentId = original.parentId,
+                createdAt = System.currentTimeMillis(),
+                content = text,
+                files = original.files,
+            )
+            val reply = newReply(question.id)
+            msgRepo.append(sid, question)
+            msgRepo.append(sid, reply)
+            if (target.mode == EditMode.REPLACE) {
+                // 「修改」：旧提问与旧回答保留为版本，但旧回答之后的后续对话丢弃
+                msgRepo.dropFollowingTurns(sid, original.id)
             }
+            // 历史取到原提问之前：新版本与旧版本是兄弟，旧提问正文不再进入请求上下文
+            val historyBefore = current.take(index)
+            val visible = historyBefore + question + reply
+            messages = visible
+            branchMap = awaitBranchMap(sid, visible)
+            runStream(sid, historyBefore, question, reply)
         }
     }
 
@@ -832,9 +824,10 @@ internal const val SWIPE_CANCEL_THRESHOLD_DP = VoiceGesture.CANCEL_THRESHOLD_DP
 /**
  * 编辑提问的两种模式。
  *
- * 对应官方 App 长按用户消息后的两个菜单项：
- * - REPLACE「修改」：原提问就地改写，后续对话丢弃
- * - BRANCH「修改并创建分支」：原提问保留，新提问作为兄弟分支
+ * 对应官方 App 长按用户消息后的两个菜单项，两者都会生成新的提问版本
+ * （气泡下出现修改次数切换器），区别只在旧版本的后续对话是否保留：
+ * - REPLACE「修改」：旧提问与旧回答保留为可切回的版本，旧回答之后的对话丢弃
+ * - BRANCH「修改并创建分支」：旧分支原样保留，切回旧版本能看到完整后续对话
  */
 enum class EditMode { REPLACE, BRANCH }
 

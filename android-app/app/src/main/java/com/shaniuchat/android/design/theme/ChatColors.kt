@@ -61,6 +61,10 @@ data class ChatColors(
     val chatBodyText: Color,
     val bubble: Color,
     val composerFill: Color,
+    /** 编辑态输入卡顶部条（官方实测 #333333，比卡片本体 #242424 亮一层） */
+    val composerHeaderFill: Color,
+    /** 编辑态顶部条右端的圆形关闭钮底色（官方实测 #3D3D3D） */
+    val composerHeaderButtonFill: Color,
     val inputMajor: Color,
     val selector: Color,
     val menu: Color,
@@ -177,6 +181,8 @@ val LightChatColors = ChatColors(
     // 用户气泡实测（官方 2.10.0 浅色）：#EEF3FD ≈ demo 的 Blue50 #EDF3FE
     bubble = Blue50,
     composerFill = AppLightCard,
+    composerHeaderFill = Color(0xFFF2F2F4),
+    composerHeaderButtonFill = Color(0xFFE4E5EA),
     inputMajor = AppLightCard,
     selector = AppLightBg,
     menu = AppLightCard,
@@ -246,6 +252,8 @@ val DarkChatColors = ChatColors(
     bubble = Color(0xFF333333),
     // 官方输入卡片实测 #242424，与设置页卡片 #292929 不同
     composerFill = Color(0xFF242424),
+    composerHeaderFill = Color(0xFF333333),
+    composerHeaderButtonFill = Color(0xFF3D3D3D),
     inputMajor = AppDarkCard,
     selector = Color(0xFF383838),
     menu = Color(0xFF3C3C3D),

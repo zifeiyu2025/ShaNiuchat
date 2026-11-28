@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -45,6 +46,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,13 +55,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -299,61 +306,81 @@ fun ChatContent(
                     // 官方消息项间隙 12dp（思考行自带 10dp 垂直内边距，回复列再补 10dp 底部）
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // 官方编辑态：除正在编辑的那条消息外，其余消息按 0.16 不透明度压暗
+                    // （背景不压暗、顶栏不压暗），点被压暗的消息即取消编辑
+                    val editingMessageId = viewModel.editTarget?.messageId
                     items(messages, key = { it.id }) { message ->
-                        when (message) {
-                            is UserMessage -> UserText(
-                                message = message,
-                                versions = viewModel.branchMap[message.parentId ?: ""]
-                                    ?: emptyList(),
-                                onSelectBranch = viewModel::selectBranch,
-                                onEditClick = {
-                                    if (!viewModel.streaming) {
-                                        viewModel.startEdit(message, EditMode.REPLACE)
-                                    }
-                                },
-                                onLongClick = { bounds -> userMenu = UserMenuAnchor(message, bounds) },
-                            )
+                        val dimmed = editingMessageId != null && message.id != editingMessageId
+                        val msgAlpha by animateFloatAsState(
+                            targetValue = if (dimmed) 0.16f else 1f,
+                            animationSpec = tween(180),
+                            label = "editDim",
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .alpha(msgAlpha)
+                                .then(
+                                    if (dimmed) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { viewModel.cancelEdit() },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            when (message) {
+                                is UserMessage -> UserText(
+                                    message = message,
+                                    versions = viewModel.branchMap[message.parentId ?: ""]
+                                        ?: emptyList(),
+                                    onSelectBranch = viewModel::selectBranch,
+                                    onEditClick = {
+                                        // 编辑中点击别的气泡 = 放弃当前编辑，不切换编辑目标
+                                        if (viewModel.editTarget != null) {
+                                            viewModel.cancelEdit()
+                                        } else if (!viewModel.streaming) {
+                                            viewModel.startEdit(message, EditMode.REPLACE)
+                                        }
+                                    },
+                                    onLongClick = { bounds ->
+                                        if (viewModel.editTarget != null) {
+                                            viewModel.cancelEdit()
+                                        } else {
+                                            userMenu = UserMenuAnchor(message, bounds)
+                                        }
+                                    },
+                                )
 
-                            is AssistantMessage -> AssistantReply(
-                                message = message,
-                                isLast = message.id == messages.lastOrNull()?.id,
-                                onRegenerate = { viewModel.regenerate(message.id) },
-                                onCopyText = onCopyText,
-                                onOpenSources = { sourceItems = it },
-                                onCitationClick = { sourceItems = allSources },
-                                speaking = viewModel.speakingMessageId == message.id,
-                                onSpeak = viewModel::speak,
-                                onOpenUsage = { usageMessage = message },
-                                onLongClick = { bounds ->
-                                    assistantMenu = AssistantMenuAnchor(message, bounds)
-                                },
-                                versions = viewModel.branchMap[message.parentId ?: ""] ?: emptyList(),
-                                onSelectBranch = viewModel::selectBranch,
-                                mermaidRenderer = mermaidRenderer,
-                                canContinue = viewModel.messages.size > 0 &&
-                                    viewModel.messages.lastOrNull()?.id == message.id &&
-                                    ReplyAccumulator.canContinue(message),
-                                onContinue = { viewModel.continueReply(message.id) },
-                            )
+                                is AssistantMessage -> AssistantReply(
+                                    message = message,
+                                    isLast = message.id == messages.lastOrNull()?.id,
+                                    onRegenerate = { viewModel.regenerate(message.id) },
+                                    onCopyText = onCopyText,
+                                    onOpenSources = { sourceItems = it },
+                                    onCitationClick = { sourceItems = allSources },
+                                    speaking = viewModel.speakingMessageId == message.id,
+                                    onSpeak = viewModel::speak,
+                                    onOpenUsage = { usageMessage = message },
+                                    onLongClick = { bounds ->
+                                        assistantMenu = AssistantMenuAnchor(message, bounds)
+                                    },
+                                    versions = viewModel.branchMap[message.parentId ?: ""] ?: emptyList(),
+                                    onSelectBranch = viewModel::selectBranch,
+                                    mermaidRenderer = mermaidRenderer,
+                                    canContinue = viewModel.messages.size > 0 &&
+                                        viewModel.messages.lastOrNull()?.id == message.id &&
+                                        ReplyAccumulator.canContinue(message),
+                                    onContinue = { viewModel.continueReply(message.id) },
+                                )
+                            }
                         }
                     }
                     // 底部锚点，用于把列表滚到真正的末尾
                     item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
-                }
-
-                // 官方编辑态：消息列表整体压暗（输入卡片保持原样）
-                if (viewModel.editTarget != null) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color(0x59000000))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                // 点击暗层退出编辑
-                                onClick = { viewModel.cancelEdit() },
-                            ),
-                    )
                 }
                 }
             }
@@ -734,7 +761,10 @@ private fun UserText(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+    ) {
         if (message.files.isNotEmpty()) {
             MessageAttachments(
                 files = message.files,
@@ -779,7 +809,8 @@ private fun UserText(
         }
 
         if (versions.size > 1) {
-            Spacer(Modifier.height(10.dp))
+            // demo 样式：切换器紧贴气泡下方 6px，与气泡一起右对齐
+            Spacer(Modifier.height(6.dp))
             BranchSwitcher(
                 index = versions.indexOf(message.id).coerceAtLeast(0),
                 total = versions.size,
@@ -1158,6 +1189,37 @@ private fun ComposerBar(
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+
+    // 输入框状态。外部文本变化（载入编辑正文 / 恢复草稿 / 语音转写）时同步内容，
+    // 并把光标放到末尾——官方进入编辑态时光标停在正文末尾。
+    // 用 TextFieldState 而不是受控的 TextFieldValue，后者会吞掉输入法的拼音组合态。
+    val textState = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    LaunchedEffect(value, editing) {
+        // 进入编辑态强制置光标到末尾；其余情况只在文本被外部改写时同步
+        if (editing || textState.text.toString() != value) {
+            textState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { text ->
+            if (text != currentValue) onValueChange(text)
+        }
+    }
+
+    // 官方：进入编辑态即自动聚焦、弹出键盘，光标停在正文末尾
+    LaunchedEffect(editing, voiceMode) {
+        // 语音模式下输入框未参与组合，FocusRequester 无挂载点，不能调用
+        if (voiceMode) return@LaunchedEffect
+        if (editing) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        } else {
+            focusRequester.freeFocus()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1169,135 +1231,150 @@ private fun ComposerBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(colors.composerFill)
-                .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
+                .background(colors.composerFill),
         ) {
             if (editing) {
                 EditingTip(onCancel = onCancelEdit)
-                Spacer(Modifier.height(8.dp))
             }
 
-            if (draftFiles.isNotEmpty()) {
-                DraftFilesRow(draftFiles = draftFiles, onRemove = onRemoveFile)
-                Spacer(Modifier.height(8.dp))
-            }
-
-            // 输入行。语音模式下整行变成「按住说话」，与官方一致：
-            // 官方不是在输入框下方另起一行，而是把输入框本身换成居中的提示文字。
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { onTalkBoundsChange(it.boundsInRoot()) },
-                contentAlignment = Alignment.Center,
+            Column(
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = 10.dp,
+                    top = if (editing) 12.dp else 14.dp,
+                    bottom = 10.dp,
+                ),
             ) {
-                if (voiceMode) {
-                    BasicText(
-                        text = strings.voiceInputButton,
-                        style = TextStyle(color = colors.chatBodyText, fontSize = 16.sp),
-                    )
-                } else {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty()) {
-                            BasicText(
-                                text = strings.chatInputPlaceholder,
-                                style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
+                if (draftFiles.isNotEmpty()) {
+                    DraftFilesRow(draftFiles = draftFiles, onRemove = onRemoveFile)
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                // 输入行。语音模式下整行变成「按住说话」，与官方一致：
+                // 官方不是在输入框下方另起一行，而是把输入框本身换成居中的提示文字。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { onTalkBoundsChange(it.boundsInRoot()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (voiceMode) {
+                        BasicText(
+                            text = strings.voiceInputButton,
+                            style = TextStyle(color = colors.chatBodyText, fontSize = 16.sp),
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty()) {
+                                BasicText(
+                                    text = strings.chatInputPlaceholder,
+                                    style = TextStyle(color = colors.labelTertiary, fontSize = 16.sp),
+                                )
+                            }
+                            BasicTextField(
+                                state = textState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 24.dp, max = 120.dp)
+                                    .focusRequester(focusRequester)
+                                    .onGloballyPositioned { onInputBoundsChange(it.boundsInRoot()) },
+                                textStyle = TextStyle(
+                                    color = colors.chatBodyText,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                ),
+                                cursorBrush = SolidColor(colors.brandPrimary),
                             )
                         }
-                        BasicTextField(
-                            value = value,
-                            onValueChange = onValueChange,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 24.dp, max = 120.dp)
-                                .onGloballyPositioned { onInputBoundsChange(it.boundsInRoot()) },
-                            textStyle = TextStyle(
-                                color = colors.chatBodyText,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
-                            ),
-                            cursorBrush = SolidColor(colors.brandPrimary),
-                        )
                     }
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TogglePill(
-                    icon = OfficialIcons.Think,
-                    text = strings.deepThinking,
-                    active = thinking,
-                    onClick = onToggleThinking,
-                )
-                Spacer(Modifier.width(8.dp))
-                TogglePill(
-                    icon = OfficialIcons.Globe,
-                    text = strings.smartSearch,
-                    active = search,
-                    onClick = onToggleSearch,
-                )
-                Spacer(Modifier.weight(1f))
-                ComposerIconButton(
-                    // 官方「上传文件」是圆圈加号（ic_add_outline_26），不是裸加号
-                    vector = OfficialIcons.Add,
-                    onClick = onUpload,
-                    contentDescription = strings.uploadFile,
-                )
-                Spacer(Modifier.width(6.dp))
-                if (voiceMode) {
-                    // 语音模式下始终保留「切换至文字」，否则无法退出语音模式
-                    ComposerIconButton(
-                        vector = OfficialIcons.Keyboard,
-                        onClick = onToggleVoiceMode,
-                        contentDescription = strings.switchToText,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TogglePill(
+                        icon = OfficialIcons.Think,
+                        text = strings.deepThinking,
+                        active = thinking,
+                        onClick = onToggleThinking,
                     )
-                    if (streaming || value.isNotBlank()) {
-                        Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
+                    TogglePill(
+                        icon = OfficialIcons.Globe,
+                        text = strings.smartSearch,
+                        active = search,
+                        onClick = onToggleSearch,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    ComposerIconButton(
+                        // 官方「上传文件」是圆圈加号（ic_add_outline_26），不是裸加号
+                        vector = OfficialIcons.Add,
+                        onClick = onUpload,
+                        contentDescription = strings.uploadFile,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    if (voiceMode) {
+                        // 语音模式下始终保留「切换至文字」，否则无法退出语音模式
+                        ComposerIconButton(
+                            vector = OfficialIcons.Keyboard,
+                            onClick = onToggleVoiceMode,
+                            contentDescription = strings.switchToText,
+                        )
+                        if (streaming || value.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            ComposerIconButton(
+                                vector = if (streaming) OfficialIcons.Stop else OfficialIcons.Send,
+                                onClick = { if (streaming) onStop() else onSend() },
+                                filled = true,
+                            )
+                        }
+                    } else if (streaming || value.isNotBlank()) {
                         ComposerIconButton(
                             vector = if (streaming) OfficialIcons.Stop else OfficialIcons.Send,
                             onClick = { if (streaming) onStop() else onSend() },
                             filled = true,
                         )
+                    } else {
+                        // 空输入时是「切换至语音」
+                        ComposerIconButton(
+                            vector = OfficialIcons.Speaker,
+                            onClick = onToggleVoiceMode,
+                            contentDescription = strings.switchToVoice,
+                        )
                     }
-                } else if (streaming || value.isNotBlank()) {
-                    ComposerIconButton(
-                        vector = if (streaming) OfficialIcons.Stop else OfficialIcons.Send,
-                        onClick = { if (streaming) onStop() else onSend() },
-                        filled = true,
-                    )
-                } else {
-                    // 空输入时是「切换至语音」
-                    ComposerIconButton(
-                        vector = OfficialIcons.Speaker,
-                        onClick = onToggleVoiceMode,
-                        contentDescription = strings.switchToVoice,
-                    )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        // 官方编辑态不显示免责声明（键盘上方只有输入卡片）
+        if (!editing) {
+            Spacer(Modifier.height(8.dp))
 
-        BasicText(
-            text = strings.aiDisclaimer,
-            style = TextStyle(color = colors.labelCaption, fontSize = 12.sp),
-        )
+            BasicText(
+                text = strings.aiDisclaimer,
+                style = TextStyle(color = colors.labelCaption, fontSize = 12.sp),
+            )
+        }
     }
 }
 
 /**
- * 编辑态标题行。
+ * 编辑态标题条。
  *
- * 官方实测：单击用户气泡进入编辑时，输入卡片顶部浮出「修改输入」标题，
- * 右端是一颗圆形 ✕ 关闭钮；同时消息列表整体压暗。
+ * 官方实测（official_edit.png 取色）：输入卡片顶部一条 42dp 的 #333333 标题条，
+ * 「修改输入」14sp 左对齐；右端 28dp 圆形按钮（#3D3D3D）内是白色 ✕。
+ * 标题条铺满卡片宽度，圆角由卡片裁剪。
  */
 @Composable
 private fun EditingTip(onCancel: () -> Unit) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .background(colors.composerHeaderFill)
+            .padding(start = 16.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
@@ -1309,12 +1386,13 @@ private fun EditingTip(onCancel: () -> Unit) {
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
+                .background(colors.composerHeaderButtonFill)
                 .clickable(onClick = onCancel),
             contentAlignment = Alignment.Center,
         ) {
             DsIcon(
                 vector = OfficialIcons.Close,
-                tint = colors.labelTertiary,
+                tint = colors.labelPrimary,
                 modifier = Modifier.size(16.dp),
             )
         }

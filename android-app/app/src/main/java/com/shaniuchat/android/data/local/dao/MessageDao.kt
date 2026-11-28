@@ -40,9 +40,6 @@ interface MessageDao {
     @Query("UPDATE messages SET selectedChildId = :childId WHERE id = :parentId")
     suspend fun setSelectedChild(parentId: String, childId: String?)
 
-    @Query("UPDATE messages SET payload = :payload WHERE id = :id")
-    suspend fun updatePayload(id: String, payload: String)
-
     @Query("DELETE FROM messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
 
