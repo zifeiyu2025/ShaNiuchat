@@ -1,5 +1,8 @@
 package com.shaniuchat.android.feature.settings
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -17,16 +21,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shaniuchat.android.BuildConfig
@@ -73,6 +86,51 @@ fun SettingsScreen(
     var picker by remember { mutableStateOf(PickerKind.None) }
     var showKeyDialog by remember { mutableStateOf(false) }
 
+    // 官方设置页下拉：内容整体跟手下移、松手弹簧回弹（不是 Android 默认的边缘拉伸）
+    val density = LocalDensity.current
+    var pullDown by remember { mutableFloatStateOf(0f) }
+    val maxPullPx = with(density) { 180.dp.toPx() }
+    val overscroll = remember(maxPullPx) {
+        object : NestedScrollConnection {
+            // 往上滚时先把下拉位移吃掉，避免「先平移再滚动」的割裂感
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && pullDown > 0f) {
+                    val consumed = (-available.y).coerceAtMost(pullDown)
+                    pullDown -= consumed
+                    return Offset(0f, -consumed)
+                }
+                return Offset.Zero
+            }
+
+            // 列表已到顶仍在下拉：剩余距离按阻尼转成整体下移
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    pullDown = (pullDown + available.y * 0.35f).coerceAtMost(maxPullPx)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (pullDown > 0f) {
+                    animate(
+                        initialValue = pullDown,
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    ) { value, _ -> pullDown = value }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     LaunchedEffect(viewModel.savedTick) {
         if (viewModel.savedTick > 0) {
             showKeyDialog = false
@@ -95,6 +153,9 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    // 下拉跟手位移 + 松手回弹（对齐官方设置页的下拉动画）
+                    .nestedScroll(overscroll)
+                    .offset { IntOffset(0, pullDown.roundToInt()) }
                     .verticalScroll(rememberScrollState()),
             ) {
                 DsSettingsGroup(title = strings.settingsGroupAccount) {
