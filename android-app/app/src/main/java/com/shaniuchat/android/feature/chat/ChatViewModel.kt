@@ -225,11 +225,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     audioTrack = track
                     track.play()
 
-                    val buffer = ByteArray(8192)
+                    // 多留 1 字节：网络读取可能返回奇数长度，半个 16bit 样本要留到下次拼，
+                    // 否则后面所有样本整体错位一个字节，播放出来就是满幅噪音
+                    val buffer = ByteArray(8193)
+                    var carry = 0
+                    var written = 0L
                     while (true) {
-                        val read = input.read(buffer)
+                        val read = input.read(buffer, carry, buffer.size - carry)
                         if (read <= 0) break
-                        if (track.write(buffer, 0, read) < 0) break
+                        val len = carry + read
+                        carry = len and 1
+                        val whole = len - carry
+                        if (track.write(buffer, 0, whole) < 0) break
+                        written += whole
+                        if (carry == 1) buffer[0] = buffer[whole]
+                    }
+                    // 等缓冲里的音频播完再停，否则结尾会被切掉
+                    val samples = written / 2
+                    val waitUntil = System.currentTimeMillis() + 3000
+                    while (track.playbackHeadPosition < samples && System.currentTimeMillis() < waitUntil) {
+                        kotlinx.coroutines.delay(10)
                     }
                 }
             } catch (e: Exception) {

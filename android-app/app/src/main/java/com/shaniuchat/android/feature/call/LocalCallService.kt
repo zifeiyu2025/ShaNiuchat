@@ -229,12 +229,18 @@ class LocalCallService(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
                 track.play()
-                val buffer = ByteArray(8192)
+                // 网络读取可能返回奇数长度，半个 16bit 样本要留到下次拼，否则整体错位成噪音
+                val buffer = ByteArray(8193)
+                var carry = 0
                 try {
                     while (running) {
-                        val read = input.read(buffer)
+                        val read = input.read(buffer, carry, buffer.size - carry)
                         if (read <= 0) break
-                        if (track.write(buffer, 0, read) < 0) break
+                        val len = carry + read
+                        carry = len and 1
+                        val whole = len - carry
+                        if (track.write(buffer, 0, whole) < 0) break
+                        if (carry == 1) buffer[0] = buffer[whole]
                     }
                 } finally {
                     runCatching { track.stop() }
