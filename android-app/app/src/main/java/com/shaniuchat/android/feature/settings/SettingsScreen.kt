@@ -54,6 +54,7 @@ private enum class PickerKind { None, Locale, Theme, Voice }
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDataManagement: () -> Unit = {},
+    onOpenFontSize: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val strings = LocalStrings.current
@@ -122,6 +123,16 @@ fun SettingsScreen(
                         icon = { SunIcon(tint = colors.labelPrimary) },
                         value = themeLabel(settings.themeMode, strings),
                         onClick = { picker = PickerKind.Theme },
+                    )
+                    DsSettingsRow(
+                        title = strings.settingsItemFontSize,
+                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        value = if (settings.fontFollowSystem) {
+                            strings.fontSizeFollowSystem
+                        } else {
+                            fontScaleLabel(settings.fontScale)
+                        },
+                        onClick = onOpenFontSize,
                     )
                 }
 
@@ -213,6 +224,16 @@ fun SettingsScreen(
             onSave = viewModel::saveApiKey,
         )
     }
+}
+
+/** 字体缩放档位 → 显示名 */
+private fun fontScaleLabel(scale: Float): String = when {
+    scale >= 1.25f -> "特大"
+    scale >= 1.15f -> "超大"
+    scale >= 1.075f -> "大"
+    scale >= 0.975f -> "标准"
+    scale >= 0.9f -> "小"
+    else -> "极小"
 }
 
 /** 音色 id → 显示名 */

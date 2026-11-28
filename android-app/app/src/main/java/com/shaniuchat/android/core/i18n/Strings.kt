@@ -185,6 +185,14 @@ interface Strings {
     /** 上传附件按钮的无障碍标签 */
     val uploadFile: String
 
+    // 字体大小（官方 font size 页）
+    val settingsItemFontSize: String
+    val fontSizePreview: String
+    val fontSizeHint: String
+    val fontSizeFeedback: String
+    val fontSizeFollowSystem: String
+    val fontSizeStandard: String
+
     // 语音（官方 read_aloud 音色选择面板）
     val settingsGroupVoice: String
     val settingsItemVoice: String
@@ -323,6 +331,12 @@ object ZhStrings : Strings {
     override val voiceNetworkError = "网络异常，请稍后再试"
     override val voiceSendError = "语音发送失败"
     override val uploadFile = "上传文件"
+    override val settingsItemFontSize = "字体大小"
+    override val fontSizePreview = "预览文字大小"
+    override val fontSizeHint = "你可以拖动滑块来调整字体大小。"
+    override val fontSizeFeedback = "如果在使用过程中存在问题或建议，可反馈给 DeepSeek 团队。"
+    override val fontSizeFollowSystem = "跟随系统"
+    override val fontSizeStandard = "标准"
     override val settingsGroupVoice = "语音"
     override val settingsItemVoice = "朗读音色"
     override val voiceStellaName = "星海"
@@ -463,6 +477,12 @@ object EnStrings : Strings {
     override val voiceNetworkError = "Network error. Please try again later."
     override val voiceSendError = "Failed to send voice message"
     override val uploadFile = "Upload file"
+    override val settingsItemFontSize = "Font size"
+    override val fontSizePreview = "Preview text size"
+    override val fontSizeHint = "Drag the slider to adjust the text size."
+    override val fontSizeFeedback = "If you have any issues or suggestions, please share them with the DeepSeek team."
+    override val fontSizeFollowSystem = "Follow system"
+    override val fontSizeStandard = "Standard"
     override val settingsGroupVoice = "Voice"
     override val settingsItemVoice = "Read-aloud voice"
     override val voiceStellaName = "Stella"

@@ -90,6 +90,16 @@ class SettingsViewModel : ViewModel() {
         viewModelScope.launch { store.setLocale(locale) }
     }
 
+    /** 设置字体缩放档位 */
+    fun setFontScale(scale: Float) {
+        viewModelScope.launch { store.setFontScale(scale) }
+    }
+
+    /** 设置是否跟随系统字体大小 */
+    fun setFontFollowSystem(follow: Boolean) {
+        viewModelScope.launch { store.setFontFollowSystem(follow) }
+    }
+
     /** 切换朗读音色 */
     fun setVoiceId(voiceId: String) {
         viewModelScope.launch { store.setVoiceId(voiceId) }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -21,6 +22,10 @@ data class AppSettings(
     val locale: AppLocale = AppLocale.ZH_CN,
     /** 朗读音色（TTS voice_id） */
     val voiceId: String = TtsApi.VOICE_STELLA,
+    /** 字体缩放档位（1.0 为标准） */
+    val fontScale: Float = 1f,
+    /** 字体大小是否跟随系统 */
+    val fontFollowSystem: Boolean = true,
     /** 仅表示「是否已保存 Key」，明文/密文都不进入该对象 */
     val hasApiKey: Boolean = false,
 )
@@ -38,6 +43,8 @@ class SettingsStore(private val context: Context) {
     private object Keys {
         val themeMode = stringPreferencesKey("theme_mode")
         val voiceId = stringPreferencesKey("voice_id")
+        val fontScale = floatPreferencesKey("font_scale")
+        val fontFollowSystem = booleanPreferencesKey("font_follow_system")
         val locale = stringPreferencesKey("locale")
         val apiKeyCipher = stringPreferencesKey("api_key_cipher")
     }
@@ -49,6 +56,8 @@ class SettingsStore(private val context: Context) {
                 ?: ThemeMode.SYSTEM,
             locale = AppLocale.fromTag(prefs[Keys.locale]),
             voiceId = prefs[Keys.voiceId] ?: TtsApi.VOICE_STELLA,
+            fontScale = prefs[Keys.fontScale] ?: 1f,
+            fontFollowSystem = prefs[Keys.fontFollowSystem] ?: true,
             hasApiKey = !prefs[Keys.apiKeyCipher].isNullOrBlank(),
         )
     }
@@ -56,6 +65,16 @@ class SettingsStore(private val context: Context) {
     /** 读取朗读音色（TTS voice_id） */
     suspend fun readVoiceId(): String =
         context.settingsDataStore.data.first()[Keys.voiceId] ?: TtsApi.VOICE_STELLA
+
+    /** 设置字体缩放档位 */
+    suspend fun setFontScale(scale: Float) {
+        context.settingsDataStore.edit { it[Keys.fontScale] = scale }
+    }
+
+    /** 设置是否跟随系统字体大小 */
+    suspend fun setFontFollowSystem(follow: Boolean) {
+        context.settingsDataStore.edit { it[Keys.fontFollowSystem] = follow }
+    }
 
     /** 设置朗读音色（TTS voice_id） */
     suspend fun setVoiceId(voiceId: String) {

@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -222,9 +223,15 @@ fun ChatContent(
         Column(modifier.fillMaxSize()) {
             if (messages.isEmpty()) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    // 撑满宽度并居中排版：字号放大后文字超出容器会被裁掉
                     BasicText(
                         text = strings.welcomeMessageChat250808,
-                        style = TextStyle(color = colors.labelSecondary, fontSize = 16.sp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        style = TextStyle(
+                            color = colors.labelSecondary,
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center,
+                        ),
                     )
                 }
             } else {

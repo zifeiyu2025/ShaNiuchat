@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,11 +186,12 @@ fun DsTopBar(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    // 高度用 min 约束而非固定值：字号放大后标题不会被裁切
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .padding(horizontal = 12.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.align(Alignment.CenterStart)) {
@@ -200,6 +202,7 @@ fun DsTopBar(
         BasicText(
             text = title,
             style = TextStyle(color = colors.labelPrimary, fontSize = 17.sp),
+            maxLines = 1,
         )
         if (trailing != null) {
             Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
