@@ -37,11 +37,14 @@
   不限于左边缘；抽屉跟手移动，同时**主内容整体向右平移同样距离（push 效果）**，
   无缩放、无遮罩变暗；点击主内容区域即关闭抽屉。
   抽屉宽度 = 屏宽 80%（实测 1156px 宽屏下面板右缘 926px，926/1156 ≈ 0.80，约 308dp）。
-  本应用按 Material3 `ModalNavigationDrawer` 的交互模型自绘（官方 DeepSeek App 用派生版
-  `DSModalNavigationDrawer`，jadx `ui.components.drawer` 佐证）：松手按
+  本应用直接复用 Compose 官方的 `AnchoredDraggableState`（与 Material3
+  `ModalNavigationDrawer` 同一套停靠锚点机制；官方 DeepSeek App 用的是派生版
+  `DSModalNavigationDrawer`，jadx `ui.components.drawer` 佐证）：停靠点只有
+  「收起 = 0px」「展开 = 抽屉宽」，拖不出两个端点，松手按
   **位置阈值 0.5 / 速度阈值 400dp/s** 吸附，吸附动画 256ms FastOutSlowIn。
-  抽屉收起时向左拖动不做任何响应（不挂载抽屉层，避免闪出侧栏轮廓）；
-  面板位移与主内容 push 位移都按面板宽度（屏宽 80%）换算，保证两者严格同步。
+  收起态向左拖动位移恒为 0、抽屉层不挂载（不会闪出侧栏轮廓）；
+  面板位移与主内容 push 位移都取自同一个停靠位移（按面板宽度换算比例），保证两者严格同步。
+  屏幕旋转时停靠点按新宽度重建，展开中会重新对齐到新位置。
   MIUI 系统手势区很宽，adb 测试受系统返回手势干扰时从 x≥80px 起滑。
 - **返回**：侧栏打开时系统返回（含边缘返回手势）先关闭侧栏、不退出应用；
   设置 / 数据管理 / 字体大小等子页逐级返回到主界面。

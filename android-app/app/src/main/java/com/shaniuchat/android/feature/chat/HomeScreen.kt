@@ -1,13 +1,13 @@
 package com.shaniuchat.android.feature.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import kotlinx.coroutines.delay
  * 结构对齐官方：左上汉堡打开侧边栏、右上「开启新对话」、中央欢迎内容或会话内容。
  * 只在已配置 API Key 时可达（未配置时由启动门槛页拦截，等价官方登录页）。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     onOpenSettings: () -> Unit,
@@ -131,6 +133,8 @@ fun HomeScreen(
     // 抽屉宽度 = 屏宽 80%（官方实测 926/1156），主内容同步右移同样距离
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val drawerWidthPx = with(density) { (screenWidth * DRAWER_WIDTH_FRACTION).toPx() }
+    // 把量到的宽度同步给抽屉状态：它据此确定「收起 / 展开」两个停靠点
+    SideEffect { drawer.updateWidth(drawerWidthPx) }
 
     Box(
         modifier = Modifier
@@ -139,17 +143,11 @@ fun HomeScreen(
             .onGloballyPositioned { rootBounds = it.boundsInRoot() }
             // 官方手势：屏幕任意位置横向滑动即可开合侧边栏（不限于左边缘），
             // 与 Material3 ModalNavigationDrawer 挂在容器上的 anchoredDraggable 一致。
-            // 用官方 draggable 处理方向判定与事件消费，避免手写循环与列表滚动竞争；
-            // 面板跟手移动，松手按位置与甩动速度吸附到开/关。
-            .draggable(
-                state = rememberDraggableState { delta ->
-                    drawer.dragTo(drawer.fraction + delta / drawerWidthPx)
-                },
+            // 停靠点只有「收起 / 展开」，拖不出界，收起态左滑自然没有任何位移；
+            // 面板跟手移动，松手由它按位置与甩动速度吸附到开/关。
+            .anchoredDraggable(
+                state = drawer.anchored,
                 orientation = Orientation.Horizontal,
-                onDragStopped = { velocity ->
-                    // 速度 px/s 换算成 dp/s，与 Material3 的 400dp 阈值同量纲
-                    drawer.settle(velocity / density.density)
-                },
             )
             // 点击别处收起键盘：只处理「按下后未明显移动」的点击，
             // 滚动/长按不受影响；不消费事件，子节点点击照常工作。

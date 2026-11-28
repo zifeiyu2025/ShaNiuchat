@@ -1,19 +1,24 @@
 package com.shaniuchat.android.feature.sessions
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -24,6 +29,9 @@ import kotlinx.coroutines.launch
  */
 const val DRAWER_WIDTH_FRACTION = 0.8f
 
+/** 抽屉的两个停靠位置 */
+enum class DrawerValue { Closed, Open }
+
 /**
  * 侧边栏抽屉的开合状态。
  *
@@ -32,87 +40,89 @@ const val DRAWER_WIDTH_FRACTION = 0.8f
  * 同时主内容整体向右平移同样的距离（push 效果，无缩放、无遮罩变暗）；
  * 松手按位置与甩动速度吸附到开/关。
  *
- * - [fraction] 是展开比例 0（收起）～ 1（展开），在布局/绘制阶段读取，不触发重组；
- * - 拖拽过程中由 [dragTo] 直接改写比例，松手时由 [settle] 吸附；
- * - [visible] 只表示「抽屉是否需要绘制」，关闭动画结束后置 false。
+ * 实现直接用 Compose 官方的 [AnchoredDraggableState]（Material3 `ModalNavigationDrawer`
+ * 用的就是这一套）：只有「收起 = 0px」「展开 = 抽屉宽」两个停靠点，
+ * 拖着不会越过两个端点，松手后由它自己按位置/速度决定停在哪边并播放动画。
+ * 因此收起状态下向左拖，位移恒为 0，抽屉层不会被挂出来（不会闪出侧栏轮廓）。
+ *
+ * - [fraction] 是展开比例 0（收起）～ 1（展开），由停靠位移换算，只读；
+ * - [visible] 只表示「抽屉是否需要绘制」。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Stable
-class DrawerState(private val scope: CoroutineScope) {
+class DrawerState(
+    private val scope: CoroutineScope,
+    /** 甩动速度阈值（px/s），由 [rememberDrawerState] 按屏幕密度换算 */
+    private val velocityThresholdPx: Float,
+) {
+
+    /** 官方停靠式拖拽状态：位移只在两个锚点之间移动 */
+    val anchored = AnchoredDraggableState(
+        initialValue = DrawerValue.Closed,
+        positionalThreshold = { distance -> distance * POSITIONAL_THRESHOLD },
+        velocityThreshold = { velocityThresholdPx },
+        snapAnimationSpec = DrawerAnimationSpec,
+        decayAnimationSpec = exponentialDecay(),
+    )
+
+    /** 抽屉宽度（px），由布局侧通过 [updateWidth] 同步；0 表示还没量到宽度 */
+    private var widthPx by mutableFloatStateOf(0f)
 
     /** 抽屉面板展开比例：0 = 完全收起，1 = 完全展开 */
-    var fraction by mutableFloatStateOf(0f)
-        private set
+    val fraction: Float
+        get() = if (widthPx > 0f) anchored.offset / widthPx else 0f
 
     /** 是否需要绘制抽屉层（拖拽中、已打开、关闭动画期间为 true） */
-    var visible by mutableStateOf(false)
-        private set
+    val visible: Boolean
+        get() = visibleState.value
 
-    private var settleJob: Job? = null
-
-    /** 跟手拖动：直接写入比例 */
-    fun dragTo(value: Float) {
-        settleJob?.cancel()
-        val next = value.coerceIn(0f, 1f)
-        // 收起状态下向左拖：比例恒为 0，此时不要把抽屉层挂上来，
-        // 否则会短暂闪出侧边栏的轮廓（官方手势在收起态对左滑无响应）
-        if (next == 0f && fraction == 0f) {
-            visible = false
-            return
-        }
-        visible = true
-        fraction = next
+    // 用派生状态读位移，避免拖动/动画的每一帧都触发重组，只在「需不需要画」翻转时才变
+    private val visibleState = derivedStateOf {
+        anchored.targetValue == DrawerValue.Open || fraction > 0f
     }
 
     /**
-     * 松手吸附：按当前位置与甩动速度决定开或关。
-     * [velocityDpPerSec] 为横向甩动速度（dp/s，正值向右）。
+     * 同步抽屉宽度（px）。屏幕旋转等导致宽度变化时重建停靠点；
+     * 原本展开着的话重新对齐到新的展开位置，避免旧位移超出新宽度。
      */
-    fun settle(velocityDpPerSec: Float) {
-        val target = when {
-            velocityDpPerSec > FLING_VELOCITY.value -> 1f
-            velocityDpPerSec < -FLING_VELOCITY.value -> 0f
-            else -> if (fraction >= POSITIONAL_THRESHOLD) 1f else 0f
-        }
-        animateTo(target)
+    fun updateWidth(px: Float) {
+        if (px <= 0f || px == widthPx) return
+        val wasOpen = anchored.targetValue == DrawerValue.Open
+        widthPx = px
+        anchored.updateAnchors(
+            DraggableAnchors {
+                DrawerValue.Closed at 0f
+                DrawerValue.Open at px
+            },
+        )
+        if (wasOpen) scope.launch { anchored.snapTo(DrawerValue.Open) }
     }
 
     /** 动画打开（菜单按钮） */
     fun open() {
-        animateTo(1f)
+        animateTo(DrawerValue.Open)
     }
 
     /** 动画关闭（点主内容、选中会话、返回键） */
     fun close() {
-        animateTo(0f)
+        animateTo(DrawerValue.Closed)
     }
 
-    private fun animateTo(target: Float) {
-        settleJob?.cancel()
-        // 目标与当前都是收起态：不挂载抽屉层，避免闪一下轮廓
-        if (target == 0f && fraction == 0f) {
-            visible = false
-            return
-        }
-        visible = true
-        settleJob = scope.launch {
-            animate(
-                initialValue = fraction,
-                targetValue = target,
-                animationSpec = DrawerAnimationSpec,
-            ) { value, _ -> fraction = value }
-            if (target == 0f) visible = false
-        }
+    private fun animateTo(target: DrawerValue) {
+        // 还没量到宽度时锚点未初始化，不能做吸附动画
+        if (widthPx <= 0f) return
+        scope.launch { anchored.animateTo(target) }
     }
 
     companion object {
         /**
-         * 位置阈值：展开比例超过一半即吸附到展开。
+         * 位置阈值：拖过一半就吸附到对面。
          * 与 Material3 `ModalNavigationDrawer` 的 `DrawerPositionalThreshold = 0.5f` 对齐。
          */
         const val POSITIONAL_THRESHOLD = 0.5f
 
         /**
-         * 甩动速度阈值（dp/s）：超过即直接吸附到目标态。
+         * 甩动速度阈值：超过即直接吸附到目标态。
          * 与 Material3 的 `DrawerVelocityThreshold = 400.dp` 对齐。
          */
         val FLING_VELOCITY = 400.dp
@@ -132,5 +142,11 @@ class DrawerState(private val scope: CoroutineScope) {
 @Composable
 fun rememberDrawerState(): DrawerState {
     val scope = rememberCoroutineScope()
-    return remember { DrawerState(scope) }
+    val density = LocalDensity.current
+    return remember(scope, density) {
+        DrawerState(
+            scope = scope,
+            velocityThresholdPx = with(density) { DrawerState.FLING_VELOCITY.toPx() },
+        )
+    }
 }
