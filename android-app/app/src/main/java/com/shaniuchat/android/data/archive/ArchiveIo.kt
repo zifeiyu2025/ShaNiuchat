@@ -33,6 +33,13 @@ object ArchiveIo {
         sessions: List<ArchiveSession>,
         index: List<ArchiveIndexEntry>,
         manifest: ArchiveManifest = ArchiveManifest(),
+        /**
+         * 图片原件。
+         *
+         * 键是 ZIP 条目名（`chat_sessions/{id}_files/…`），值是字节内容。
+         * 官方与 chat-demo 都要求图片位于全部会话 JSON 与 index 之后。
+         */
+        images: Map<String, ByteArray> = emptyMap(),
     ) {
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(ArchiveFormat.MANIFEST_PATH))
@@ -48,6 +55,12 @@ object ArchiveIo {
             zip.putNextEntry(ZipEntry(ArchiveFormat.INDEX_PATH))
             zip.write(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ArchiveIndexEntry.serializer()), index).toByteArray())
             zip.closeEntry()
+
+            images.forEach { (path, bytes) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
         }
     }
 
@@ -56,6 +69,8 @@ object ArchiveIo {
         var manifestChecked = false
         val sessions = mutableListOf<ArchiveSession>()
         var index: List<ArchiveIndexEntry> = emptyList()
+        // 图片条目名 → 字节内容
+        val images = LinkedHashMap<String, ByteArray>()
 
         ZipInputStream(BufferedInputStream(input)).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
@@ -80,6 +95,9 @@ object ArchiveIo {
                             readEntryText(zip),
                         )
                     }.getOrElse { throw ArchiveException(ArchiveError.INVALID_JSON) }
+                } else if (ArchiveFormat.parseImagePath(path) != null) {
+                    // 图片原件：原样保留，导入时写回应用私有目录
+                    images[path] = readEntryBytes(zip)
                 } else {
                     ArchiveFormat.parseSessionPath(path)?.let { sessionId ->
                         val session = runCatching {
@@ -94,7 +112,7 @@ object ArchiveIo {
         }
 
         if (!manifestChecked) throw ArchiveException(ArchiveError.UNRECOGNIZED)
-        return Archive(sessions, index)
+        return Archive(sessions, index, images)
     }
 
     /** 读出当前条目��文本 */
@@ -109,6 +127,18 @@ object ArchiveIo {
         return buffer.toString(Charsets.UTF_8.name())
     }
 
+    /** 读出当前条目的字节 */
+    private fun readEntryBytes(zip: ZipInputStream): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        val chunk = ByteArray(8 * 1024)
+        while (true) {
+            val read = zip.read(chunk)
+            if (read <= 0) break
+            buffer.write(chunk, 0, read)
+        }
+        return buffer.toByteArray()
+    }
+
     /** 读出整个 ZIP 的字节 */
     fun readBytes(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
@@ -121,6 +151,8 @@ object ArchiveIo {
 data class Archive(
     val sessions: List<ArchiveSession>,
     val index: List<ArchiveIndexEntry>,
+    /** 图片条目名 → 字节内容 */
+    val images: Map<String, ByteArray> = emptyMap(),
 )
 
 enum class ArchiveError {

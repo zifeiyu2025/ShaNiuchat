@@ -3,12 +3,14 @@ package com.shaniuchat.android.feature.chat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shaniuchat.android.core.AppGraph
@@ -41,7 +43,7 @@ import java.io.File
  * 追加提问与空的助手回复 → 边收边合并 → 结束/停止/出错时统一 settle 并落库。
  * 流式过程中的 UI 刷新做 80ms 节流，避免每个 token 都触发整棵树重组。
  */
-class ChatViewModel : ViewModel() {
+class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val chatRepo = AppGraph.chatRepository
     private val msgRepo = AppGraph.messageRepository
@@ -444,7 +446,17 @@ class ChatViewModel : ViewModel() {
         val now = System.currentTimeMillis()
         val files = draftFiles
             .filter { it.serverId != null }
-            .map { FileAttachmentRef(id = it.id, name = it.name, serverId = it.serverId, isImage = it.isImage) }
+            .map {
+                FileAttachmentRef(
+                    id = it.id,
+                    name = it.name,
+                    serverId = it.serverId,
+                    isImage = it.isImage,
+                    // 原件相对 filesDir 的路径，归档导出时据此读出图片本体
+                    localPath = it.localPath.toFilesDirRelative(),
+                    size = it.size,
+                )
+            }
         draftFiles = emptyList()
 
         val user = UserMessage(
@@ -467,10 +479,54 @@ class ChatViewModel : ViewModel() {
         job = viewModelScope.launch {
             msgRepo.append(sid, user)
             msgRepo.append(sid, reply)
-            messages = historyBefore + user + reply
-            runStream(sid, historyBefore, user, reply)
+            // 导入的附件没有服务端 id，本地有原件的先补传再进请求
+            val ready = withContext(Dispatchers.IO) { reuploadAttachments(historyBefore) }
+            messages = ready + user + reply
+            runStream(sid, ready, user, reply)
         }
     }
+
+    /**
+     * 给历史里缺 serverId 的附件补传。
+     *
+     * 归档导入的附件只有本地原件（serverId 是服务端概念，换端点就失效），
+     * 重新上传拿到 file_id 才能继续作为上下文发给模型。
+     * 本地没有原件的附件保持原样——只展示，不进请求。
+     */
+    private suspend fun reuploadAttachments(history: List<Message>): List<Message> {
+        val apiKey = settings.readApiKey().orEmpty()
+        if (apiKey.isBlank()) return history
+        var changed = false
+        val out = history.map { message ->
+            if (message !is UserMessage) return@map message
+            if (message.files.none { it.serverId == null }) return@map message
+            val files = message.files.map { file ->
+                if (file.serverId != null) return@map file
+                val relative = file.localPath ?: return@map file
+                val local = File(filesDir(), relative)
+                if (!local.isFile) return@map file
+                val serverId = runCatching {
+                    AppGraph.filesApi.upload(apiKey, local, guessMime(file.name), file.isImage)
+                }.getOrNull() ?: return@map file
+                changed = true
+                file.copy(serverId = serverId)
+            }
+            message.copy(files = files)
+        }
+        if (changed) {
+            // 把补传后的 serverId 写回数据库，避免下次重复上传
+            val sid = sessionId
+            out.forEach { message ->
+                if (message is UserMessage && sid != null) {
+                    runCatching { msgRepo.update(sid, message) }
+                }
+            }
+        }
+        return out
+    }
+
+    /** 应用私有目录 */
+    private fun filesDir(): File = getApplication<Application>().filesDir
 
     /** 重新生成：在同一提问下新建兄弟回复，并把它切为激活子节点 */
     fun regenerate(assistantMessageId: String) {
@@ -822,3 +878,17 @@ private fun guessMime(name: String): String = when (name.substringAfterLast('.',
 /** 单次最多 50 个附件，单文件不超过 64 MiB（与 chat-demo 一致） */
 private const val MAX_FILES = 50
 private const val MAX_FILE_SIZE = 64L * 1024 * 1024
+
+/**
+ * 绝对路径 → 相对 `filesDir` 的路径。
+ *
+ * 附件原件统一放在 `filesDir/attachments/` 下，归档只记录相对路径，
+ * 这样应用私有目录整体搬迁（如换机恢复）后路径依然有效。
+ */
+private fun String.toFilesDirRelative(): String? {
+    if (isBlank()) return null
+    val marker = "${File.separator}attachments${File.separator}"
+    val index = indexOf(marker)
+    if (index < 0) return null
+    return "attachments" + File.separator + substring(index + marker.length)
+}

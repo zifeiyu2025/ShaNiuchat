@@ -29,6 +29,26 @@ object ArchiveFormat {
     /** ZIP 条目名里的会话 id；不是会话文件则返回 null */
     fun parseSessionPath(path: String): String? =
         Regex("^chat_sessions/([^/]+)\\.json$").find(path)?.groupValues?.get(1)
+
+    /**
+     * 图片在 ZIP 里的条目名：`chat_sessions/{会话 id}_files/{附件 id}_{文件名}`。
+     *
+     * 与 chat-demo 的 `imagePath` 一致，官方与 chat-demo 都能识别。
+     */
+    fun imagePath(sessionId: String, fileId: String, fileName: String): String =
+        "${sessionFilesDir(sessionId)}${safeName(fileId)}_${safeName(fileName)}"
+
+    /** 图片条目名 → (会话 id, 文件名)；不是图片条目则返回 null */
+    fun parseImagePath(path: String): Pair<String, String>? =
+        Regex("^chat_sessions/([^/]+)_files/(.+)$").find(path)?.let {
+            it.groupValues[1] to it.groupValues[2]
+        }
+
+    /** 路径分隔符映射为 _，空值、. 与 .. 映射为 unnamed */
+    private fun safeName(name: String): String {
+        val cleaned = name.replace(Regex("[/\\\\]"), "_")
+        return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "unnamed" else cleaned
+    }
 }
 
 /** manifest.json */

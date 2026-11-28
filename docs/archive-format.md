@@ -16,7 +16,7 @@ chat-demo 与官方读取。
 manifest.json                       第一个条目，声明格式版本
 chat_sessions/{session_id}.json     每个会话一个文件
 chat_session_index.json             会话索引（位于全部会话 JSON 之后、图片之前）
-chat_sessions/{id}_files/…          图片原件（当前版本只导出元数据，未导出本体）
+chat_sessions/{id}_files/…          图片原件
 ```
 
 条目顺序固定：**manifest → 全部会话 JSON → index → 图片**。
@@ -86,6 +86,27 @@ chat_sessions/{id}_files/…          图片原件（当前版本只导出元数
 | `TOOL_FIND` | `status`, `pattern` | 页面内查找 |
 | `READ_LINK` | `results[]` | 阅读链接结果 |
 
+### 图片本体
+
+图片附件的原件按官方约定写在会话自己的目录下：
+
+```
+chat_sessions/{会话 id}_files/{附件 id}_{原始文件名}
+```
+
+文件名里的路径分隔符（`/` 与 `\`）映射为 `_`，空值、`.`、`..` 映射为 `unnamed`。
+`FILE` 片段里的 `export_path` 指向这个条目名，导入时据此把原件写回应用私有目录。
+
+条目顺序固定为 **manifest → 全部会话 JSON → index → 图片**（图片在最后），
+官方与 chat-demo 的读取端都依赖这个顺序。
+
+非图片附件（PDF / Word / PPT 等）**只导出元数据**，不导出原件 ——
+本应用的归档格式与官方一致，官方同样只保留图片本体。
+
+导入后的图片会参与后续对话：`serverId` 是服务端概念，换端点即失效，
+所以本地有原件的附件会在构造请求前**重新上传**换取 `file_id`，
+并把新的 `serverId` 写回数据库避免重复上传；本地没有原件的附件只展示、不进请求。
+
 ## 内部模型 ↔ 归档的差异
 
 内部模型的 id 是 UUID 字符串，归档里是会话内自增整数，因此：
@@ -104,3 +125,7 @@ chat_sessions/{id}_files/…          图片原件（当前版本只导出元数
 - kotlinx.serialization 的 `explicitNulls = false` 会省略 `parent_id` 这类可空字段，
   而官方 schema 要求它们**显式为 null** —— 归档用的 `Json` 必须保持 `explicitNulls = true`。
 - 解包/打包用 `java.util.zip`，条目名与 JSON 都必须是 UTF-8。
+- 附件原件在应用私有目录里用**相对 `filesDir` 的路径**记录（`attachments/xxx.png`），
+  这样应用数据整体搬迁后路径依然有效。
+- 补传（重新上传）必须在 IO 线程执行 —— 主线程调网络会抛
+  `NetworkOnMainThreadException`。

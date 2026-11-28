@@ -11,6 +11,7 @@ import com.shaniuchat.android.domain.model.Usage
 import com.shaniuchat.android.domain.model.UserMessage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,6 +25,11 @@ import org.junit.Test
  * 「我们写出的 zip 能被官方读」所需的关键字段。
  */
 class ArchiveTest {
+
+    private companion object {
+        const val IMAGE_PATH = "chat_sessions/session-1_files/f1_photo.png"
+        val IMAGE_BYTES = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3, 4)
+    }
 
     private fun sampleMessages(): List<com.shaniuchat.android.domain.model.Message> = listOf(
         UserMessage(
@@ -194,6 +200,78 @@ class ArchiveTest {
         assertEquals(millis / 1000, text.toEpochMillis() / 1000)
     }
 
+    // ------------------------------------------------------------------ 图片本体
+
+    @Test
+    fun exportWritesImageBody() {
+        val bytes = exportZip(sampleMessages(), images = mapOf(IMAGE_PATH to IMAGE_BYTES))
+        val archive = ArchiveIo.read(ByteArrayInputStream(bytes))
+        assertEquals(1, archive.images.size)
+        assertArrayEquals(IMAGE_BYTES, archive.images[IMAGE_PATH])
+    }
+
+    @Test
+    fun exportSetsExportPathOnImageEntry() {
+        val bytes = exportZip(sampleMessages(), images = mapOf(IMAGE_PATH to IMAGE_BYTES))
+        val archive = ArchiveIo.read(ByteArrayInputStream(bytes))
+        val user = archive.sessions.first().messages.first { it.role == ArchiveMapper.ROLE_USER }
+        val file = user.fragments.filterIsInstance<ArchiveFragment.File>().first().files.first()
+        assertEquals(IMAGE_PATH, file.export_path)
+        assertTrue(file.is_image)
+    }
+
+    @Test
+    fun imagePathFollowsOfficialLayout() {
+        val path = ArchiveFormat.imagePath("sess-1", "file-1", "photo.png")
+        assertEquals("chat_sessions/sess-1_files/file-1_photo.png", path)
+    }
+
+    @Test
+    fun imagePathSanitizesSeparators() {
+        val path = ArchiveFormat.imagePath("sess-1", "f1", "a/b\\c.png")
+        assertEquals("chat_sessions/sess-1_files/f1_a_b_c.png", path)
+    }
+
+    @Test
+    fun imagePathIsParsed() {
+        val parsed = ArchiveFormat.parseImagePath("chat_sessions/sess-1_files/f1_photo.png")
+        assertEquals("sess-1", parsed?.first)
+        assertEquals("f1_photo.png", parsed?.second)
+        assertNull(ArchiveFormat.parseImagePath("chat_sessions/sess-1.json"))
+    }
+
+    @Test
+    fun importRestoresLocalPathFromExportPath() {
+        val bytes = exportZip(sampleMessages(), images = mapOf(IMAGE_PATH to IMAGE_BYTES))
+        val archive = ArchiveIo.read(ByteArrayInputStream(bytes))
+        val session = archive.sessions.first()
+        val converted = ArchiveMapper.fromArchiveMessages(
+            archived = session.messages,
+            idMap = HashMap(),
+            newId = { "id-${System.nanoTime()}" },
+            localPaths = mapOf(IMAGE_PATH to "attachments/restored.png"),
+        )
+        val user = converted.first().second as UserMessage
+        assertEquals("attachments/restored.png", user.files.first().localPath)
+    }
+
+    @Test
+    fun imagesAreWrittenAfterIndex() {
+        val bytes = exportZip(sampleMessages(), images = mapOf(IMAGE_PATH to IMAGE_BYTES))
+        val names = mutableListOf<String>()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                names += entry.name
+                entry = zip.nextEntry
+            }
+        }
+        assertEquals(ArchiveFormat.MANIFEST_PATH, names.first())
+        assertEquals(ArchiveFormat.INDEX_PATH, names[names.size - 2])
+        // 图片必须排在最后（官方与 chat-demo 的读取顺序依赖这一点）
+        assertEquals(IMAGE_PATH, names.last())
+    }
+
     @Test
     fun sessionPathIsParsed() {
         assertEquals("abc", ArchiveFormat.parseSessionPath("chat_sessions/abc.json"))
@@ -206,8 +284,12 @@ class ArchiveTest {
     private fun exportZip(
         messages: List<com.shaniuchat.android.domain.model.Message>,
         manifest: ArchiveManifest = ArchiveManifest(),
+        images: Map<String, ByteArray> = emptyMap(),
     ): ByteArray {
-        val mapped = ArchiveMapper.toArchiveMessages(messages)
+        // 模拟导出侧：图片附件能解析出 ZIP 条目名
+        val mapped = ArchiveMapper.toArchiveMessages(messages) { file ->
+            if (file.id == "f1") IMAGE_PATH else null
+        }
         val session = ArchiveSession(
             id = "session-1",
             title = "测试会话",
@@ -228,7 +310,7 @@ class ArchiveTest {
             ),
         )
         val out = ByteArrayOutputStream()
-        ArchiveIo.write(out, listOf(session), index, manifest)
+        ArchiveIo.write(out, listOf(session), index, manifest, images)
         return out.toByteArray()
     }
 }

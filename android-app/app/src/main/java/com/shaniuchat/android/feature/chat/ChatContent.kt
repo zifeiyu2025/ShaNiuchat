@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -80,16 +81,19 @@ import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.design.theme.LocalIsDarkTheme
 import com.shaniuchat.android.domain.markdown.MarkdownParser
 import com.shaniuchat.android.domain.markdown.MermaidRenderer
+import coil.compose.AsyncImage
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.ReplyBlock
 import com.shaniuchat.android.domain.model.ReplyStatus
 import com.shaniuchat.android.domain.model.SearchItem
 import com.shaniuchat.android.domain.stream.ReplyAccumulator
+import com.shaniuchat.android.domain.model.FileAttachmentRef
 import com.shaniuchat.android.domain.model.UserMessage
 import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 import com.shaniuchat.android.feature.chat.search.SearchSourcePill
 import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -426,6 +430,95 @@ private fun lastLength(message: Message): Int = when (message) {
  * 长按弹出操作菜单（复制 / 修改 / 修改并创建分支），
  * 官方 App 的编辑不是就地展开，而是把正文搬进底部输入框。
  */
+/**
+ * 用户消息里的附件。
+ *
+ * 官方（chat-demo 同源）形态：图片显示正方形缩略图，纯图片时 120dp，
+ * 与文档混排时缩到 64dp；非图片显示文件卡片（图标 + 文件名 + 大小）。
+ */
+@Composable
+private fun MessageAttachments(
+    files: List<FileAttachmentRef>,
+    filesDir: File,
+) {
+    val colors = LocalChatColors.current
+    val hasDocument = files.any { !it.isImage }
+    val thumbSize = if (hasDocument) 64.dp else 120.dp
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        files.forEach { file ->
+            if (file.isImage) {
+                val local = file.localPath?.let { File(filesDir, it) }
+                if (local != null && local.isFile) {
+                    AsyncImage(
+                        model = local,
+                        contentDescription = file.name,
+                        modifier = Modifier
+                            .size(thumbSize)
+                            .clip(RoundedCornerShape(ChatDimens.radiusSm)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(thumbSize)
+                            .clip(RoundedCornerShape(ChatDimens.radiusSm))
+                            .background(colors.bgLayer3),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DsIcon(
+                            vector = OfficialIcons.Photo,
+                            tint = colors.labelTertiary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            } else {
+                AttachmentFileCard(file = file)
+            }
+        }
+    }
+}
+
+/** 非图片附件的卡片：图标 + 文件名 + 大小 */
+@Composable
+private fun AttachmentFileCard(file: FileAttachmentRef) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier
+            .widthIn(max = 220.dp)
+            .clip(RoundedCornerShape(ChatDimens.radiusSm))
+            .background(colors.bgLayer3)
+            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DsIcon(
+            vector = OfficialIcons.Paperclip,
+            tint = colors.labelSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            BasicText(
+                text = file.name,
+                style = TextStyle(color = colors.chatBodyText, fontSize = 13.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (file.size > 0) {
+                BasicText(
+                    text = formatSize(file.size),
+                    style = TextStyle(color = colors.labelTertiary, fontSize = 11.sp),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserText(
@@ -437,7 +530,17 @@ private fun UserText(
     val colors = LocalChatColors.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
 
+    val context = LocalContext.current
+
     Column(Modifier.fillMaxWidth()) {
+        if (message.files.isNotEmpty()) {
+            MessageAttachments(
+                files = message.files,
+                filesDir = context.filesDir,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
         BasicText(
             text = message.content,
             modifier = Modifier

@@ -11,13 +11,20 @@ enum class ReplyStatus {
     ERROR,
 }
 
-/** 请求上下文里对附件的引用（P5 接入完整附件后再扩展） */
+/**
+ * 请求上下文里对附件的引用。
+ *
+ * `localPath` 是原件在应用私有目录里的**相对路径**（相对 `filesDir`，如
+ * `attachments/xxx.png`），归档导出时据此读出图片本体；`size` 是字节数。
+ */
 @Serializable
 data class FileAttachmentRef(
     val id: String,
     val name: String,
     val serverId: String? = null,
     val isImage: Boolean = false,
+    val localPath: String? = null,
+    val size: Long = 0,
 )
 
 @Serializable

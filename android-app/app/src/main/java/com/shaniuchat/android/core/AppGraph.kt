@@ -57,7 +57,7 @@ object AppGraph {
         val db = ChatDatabase.build(app)
         chatRepository = ChatRepository(db)
         messageRepository = MessageRepository(db)
-        archiveRepository = ArchiveRepository(db)
+        archiveRepository = ArchiveRepository(db, app.filesDir)
         anthropicApi = AnthropicApi()
         ttsApi = TtsApi()
         filesApi = FilesApi()

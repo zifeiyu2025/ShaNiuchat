@@ -36,7 +36,19 @@ object ArchiveMapper {
 
     // ------------------------------------------------------------------ 导出
 
-    fun toArchiveMessages(messages: List<Message>): SessionMessages {
+    /**
+     * 导出时解析附件的 ZIP 条目名。
+     *
+     * 返回 null 表示该附件没有原件可导出（只保留元数据）。
+     */
+    fun interface ExportImagePath {
+        fun resolve(file: com.shaniuchat.android.domain.model.FileAttachmentRef): String?
+    }
+
+    fun toArchiveMessages(
+        messages: List<Message>,
+        exportImage: ExportImagePath = ExportImagePath { null },
+    ): SessionMessages {
         val ordered = orderByTree(messages)
         val idMap = HashMap<String, Int>()
         ordered.forEachIndexed { index, message -> idMap[message.id] = index + 1 }
@@ -54,7 +66,7 @@ object ArchiveMapper {
                     search_enabled = false,
                     accumulated_token_usage = 0,
                     inserted_at = message.createdAt.toIso8601(),
-                    fragments = userFragments(message),
+                    fragments = userFragments(message, exportImage),
                 )
 
                 is AssistantMessage -> ArchiveMessage(
@@ -73,15 +85,18 @@ object ArchiveMapper {
         return SessionMessages(archived, idMap)
     }
 
-    private fun userFragments(message: UserMessage): List<ArchiveFragment> {
+    private fun userFragments(
+        message: UserMessage,
+        exportImage: ExportImagePath,
+    ): List<ArchiveFragment> {
         val files = message.files.map { file ->
             FileEntry(
                 id = file.id,
                 file_name = file.name,
-                file_size = 0,
+                file_size = file.size,
                 token_usage = null,
                 inserted_at = message.createdAt.toIso8601(),
-                export_path = null,
+                export_path = exportImage.resolve(file),
                 is_image = file.isImage,
                 width = null,
                 height = null,
@@ -219,6 +234,12 @@ object ArchiveMapper {
         archived: List<ArchiveMessage>,
         idMap: MutableMap<Int, String>,
         newId: () -> String,
+        /**
+         * 归档里的 `export_path` → 本地相对路径。
+         *
+         * 导入时图片原件会被写回应用私有目录，用它把附件重新接上。
+         */
+        localPaths: Map<String, String> = emptyMap(),
     ): List<Pair<ArchiveMessage, Message>> {
         val out = mutableListOf<Pair<ArchiveMessage, Message>>()
         val ordered = archived.sortedWith(compareBy({ it.parent_id ?: 0 }, { it.id }))
@@ -241,6 +262,9 @@ object ArchiveMapper {
                                 name = file.file_name,
                                 serverId = null,
                                 isImage = file.is_image,
+                                // 原件已由调用方落到本地，回填相对路径便于继续展示
+                                localPath = localPaths[file.export_path],
+                                size = file.file_size,
                             )
                         },
                 )

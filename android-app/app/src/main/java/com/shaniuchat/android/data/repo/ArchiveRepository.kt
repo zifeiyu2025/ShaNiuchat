@@ -15,6 +15,7 @@ import com.shaniuchat.android.domain.archive.toIso8601
 import com.shaniuchat.android.domain.model.AssistantMessage
 import com.shaniuchat.android.domain.model.Message
 import com.shaniuchat.android.domain.model.UserMessage
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -25,10 +26,17 @@ import java.util.UUID
  * 导出产物是 `deepseek_data-*.zip`，结构与官方 `export_format_version = 3` 一致，
  * 因此导出的文件既能被本应用导入，也能被 chat-demo / 官方读取。
  */
-class ArchiveRepository(private val db: ChatDatabase) {
+class ArchiveRepository(
+    private val db: ChatDatabase,
+    /** 应用私有目录，图片原件读写用 */
+    private val filesDir: File,
+) {
 
     private val sessionDao = db.sessionDao()
     private val messageDao = db.messageDao()
+
+    /** 附件原件目录（相对 filesDir） */
+    private val attachmentDir = File(filesDir, "attachments")
 
     /**
      * 导出全部会话。
@@ -39,11 +47,21 @@ class ArchiveRepository(private val db: ChatDatabase) {
         val entities = sessionDao.listAll()
         val sessions = mutableListOf<ArchiveSession>()
         val index = mutableListOf<ArchiveIndexEntry>()
+        // ZIP 条目名 → 图片字节
+        val images = LinkedHashMap<String, ByteArray>()
 
         entities.forEach { entity ->
             val entities = messageDao.listBySession(entity.id)
             val messages = entities.mapNotNull { MessageCodec.decode(it.payload) }
-            val mapped = ArchiveMapper.toArchiveMessages(messages)
+            val mapped = ArchiveMapper.toArchiveMessages(messages) { file ->
+                // 只有图片、且本地还有原件时才写本体，其余附件只留元数据
+                if (!file.isImage) return@toArchiveMessages null
+                val relative = file.localPath ?: return@toArchiveMessages null
+                val bytes = readAttachment(relative) ?: return@toArchiveMessages null
+                val path = ArchiveFormat.imagePath(entity.id, file.id, file.name)
+                images[path] = bytes
+                path
+            }
             // 当前停留的位置 = 当前路径末端（根消息沿 selectedChildId 走到底）
             val byId = entities.associateBy { it.id }
             var tail = entity.rootMessageId
@@ -71,8 +89,15 @@ class ArchiveRepository(private val db: ChatDatabase) {
             )
         }
 
-        ArchiveIo.write(output, sessions, index)
+        ArchiveIo.write(output, sessions, index, images = images)
         sessions.size
+    }
+
+    /** 读附件原件；不存在则返回 null */
+    private fun readAttachment(relativePath: String): ByteArray? {
+        val file = File(filesDir, relativePath)
+        if (!file.isFile) return null
+        return runCatching { file.readBytes() }.getOrNull()
     }
 
     /**
@@ -86,6 +111,9 @@ class ArchiveRepository(private val db: ChatDatabase) {
     suspend fun import(input: InputStream): Int {
         val archive = ArchiveIo.read(input)
         if (archive.sessions.isEmpty()) return 0
+
+        // 图片原件先落盘，再把 export_path → 本地相对路径的映射交给映射层
+        val localPaths = restoreImages(archive.images)
 
         var imported = 0
         db.withTransaction {
@@ -101,6 +129,7 @@ class ArchiveRepository(private val db: ChatDatabase) {
                     archived = session.messages,
                     idMap = idMap,
                     newId = { UUID.randomUUID().toString() },
+                    localPaths = localPaths,
                 )
 
                 // 归档 id → 内部 id 的完整映射在这里补齐（转换时父节点已先建立）
@@ -160,6 +189,33 @@ class ArchiveRepository(private val db: ChatDatabase) {
             }
         }
         return imported
+    }
+
+    /**
+     * 把归档里的图片原件写回应用私有目录。
+     *
+     * @return ZIP 条目名 → 本地相对路径
+     */
+    private fun restoreImages(images: Map<String, ByteArray>): Map<String, String> {
+        if (images.isEmpty()) return emptyMap()
+        attachmentDir.mkdirs()
+        val out = HashMap<String, String>()
+        images.forEach { (path, bytes) ->
+            val parsed = ArchiveFormat.parseImagePath(path) ?: return@forEach
+            val (sessionId, fileName) = parsed
+            // 文件名形如 {附件 id}_{原始名}，取原始名作为落盘名
+            val originalName = fileName.substringAfter('_', fileName)
+            val safeName = originalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = File(attachmentDir, "${sessionId.take(8)}-$safeName")
+            val written = runCatching {
+                target.writeBytes(bytes)
+                true
+            }.getOrDefault(false)
+            if (written) {
+                out[path] = "attachments${File.separator}${target.name}"
+            }
+        }
+        return out
     }
 
     /** 消息树的当前路径（导入后用于校验） */
