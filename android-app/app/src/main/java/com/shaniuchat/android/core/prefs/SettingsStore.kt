@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.shaniuchat.android.data.remote.TtsApi
 import com.shaniuchat.android.core.crypto.SecretStore
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.design.theme.ThemeMode
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.map
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val locale: AppLocale = AppLocale.ZH_CN,
+    /** 朗读音色（TTS voice_id） */
+    val voiceId: String = TtsApi.VOICE_STELLA,
     /** 仅表示「是否已保存 Key」，明文/密文都不进入该对象 */
     val hasApiKey: Boolean = false,
 )
@@ -34,6 +37,7 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val themeMode = stringPreferencesKey("theme_mode")
+        val voiceId = stringPreferencesKey("voice_id")
         val locale = stringPreferencesKey("locale")
         val apiKeyCipher = stringPreferencesKey("api_key_cipher")
     }
@@ -44,8 +48,18 @@ class SettingsStore(private val context: Context) {
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
             locale = AppLocale.fromTag(prefs[Keys.locale]),
+            voiceId = prefs[Keys.voiceId] ?: TtsApi.VOICE_STELLA,
             hasApiKey = !prefs[Keys.apiKeyCipher].isNullOrBlank(),
         )
+    }
+
+    /** 读取朗读音色（TTS voice_id） */
+    suspend fun readVoiceId(): String =
+        context.settingsDataStore.data.first()[Keys.voiceId] ?: TtsApi.VOICE_STELLA
+
+    /** 设置朗读音色（TTS voice_id） */
+    suspend fun setVoiceId(voiceId: String) {
+        context.settingsDataStore.edit { it[Keys.voiceId] = voiceId }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

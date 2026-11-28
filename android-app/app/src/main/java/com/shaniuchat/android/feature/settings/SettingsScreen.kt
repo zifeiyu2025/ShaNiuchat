@@ -27,6 +27,7 @@ import com.shaniuchat.android.BuildConfig
 import com.shaniuchat.android.core.i18n.AppLocale
 import com.shaniuchat.android.core.i18n.LocalStrings
 import com.shaniuchat.android.core.i18n.Strings
+import com.shaniuchat.android.data.remote.TtsApi
 import com.shaniuchat.android.design.component.DsPickerSheet
 import com.shaniuchat.android.design.component.DsSettingsGroup
 import com.shaniuchat.android.design.component.DsSettingsRow
@@ -40,7 +41,7 @@ import com.shaniuchat.android.design.component.rememberDsToastState
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.design.theme.ThemeMode
 
-private enum class PickerKind { None, Locale, Theme }
+private enum class PickerKind { None, Locale, Theme, Voice }
 
 /**
  * 设置页。
@@ -124,12 +125,21 @@ fun SettingsScreen(
                     )
                 }
 
+                DsSettingsGroup(title = strings.settingsGroupVoice) {
+                    DsSettingsRow(
+                        title = strings.settingsItemVoice,
+                        icon = { InfoIcon(tint = colors.labelPrimary) },
+                        value = voiceLabel(settings.voiceId, strings),
+                        onClick = { picker = PickerKind.Voice },
+                    )
+                }
+
                 DsSettingsGroup(title = strings.settingsGroupAbout) {
                     DsSettingsRow(
-                        title = strings.settingsItemVersion,
+                        title = strings.settingsItemCheckUpdate,
                         icon = { InfoIcon(tint = colors.labelPrimary) },
                         value = "v${BuildConfig.VERSION_NAME}",
-                        showArrow = false,
+                        onClick = { toast.show(strings.upToDateToast) },
                     )
                 }
 
@@ -146,6 +156,20 @@ fun SettingsScreen(
     }
 
     when (picker) {
+        PickerKind.Voice -> DsPickerSheet(
+            title = strings.settingsItemVoice,
+            options = listOf(strings.voiceStellaName, strings.voiceTideName),
+            selectedIndex = if (settings.voiceId == TtsApi.VOICE_TIDE) 1 else 0,
+            confirmText = strings.confirm,
+            onDismiss = { picker = PickerKind.None },
+            onConfirm = { index ->
+                viewModel.setVoiceId(
+                    if (index == 1) TtsApi.VOICE_TIDE else TtsApi.VOICE_STELLA,
+                )
+                picker = PickerKind.None
+            },
+        )
+
         PickerKind.Locale -> DsPickerSheet(
             title = strings.settingsLocalePreference,
             options = listOf(strings.settingsLocaleZhCN, strings.settingsLocaleEnUS),
@@ -190,6 +214,10 @@ fun SettingsScreen(
         )
     }
 }
+
+/** 音色 id → 显示名 */
+private fun voiceLabel(voiceId: String, strings: Strings): String =
+    if (voiceId == TtsApi.VOICE_TIDE) strings.voiceTideName else strings.voiceStellaName
 
 private fun themeLabel(mode: ThemeMode, strings: Strings): String = when (mode) {
     ThemeMode.SYSTEM -> strings.avatarMenuSettingsDialogThemeSelectSystemOption

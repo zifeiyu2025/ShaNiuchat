@@ -170,7 +170,8 @@ class ChatViewModel : ViewModel() {
                 if (apiKey.isNullOrBlank()) return@launch
                 speakingMessageId = message.id
 
-                val source = AppGraph.ttsApi.openStream(apiKey, text)
+                val voiceId = settings.readVoiceId()
+                val source = AppGraph.ttsApi.openStream(apiKey, text, voiceId)
                 source.use { input ->
                     val minBuffer = AudioTrack.getMinBufferSize(
                         TtsApi.SAMPLE_RATE,

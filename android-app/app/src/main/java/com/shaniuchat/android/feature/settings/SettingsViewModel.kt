@@ -89,4 +89,9 @@ class SettingsViewModel : ViewModel() {
     fun setLocale(locale: AppLocale) {
         viewModelScope.launch { store.setLocale(locale) }
     }
+
+    /** 切换朗读音色 */
+    fun setVoiceId(voiceId: String) {
+        viewModelScope.launch { store.setVoiceId(voiceId) }
+    }
 }

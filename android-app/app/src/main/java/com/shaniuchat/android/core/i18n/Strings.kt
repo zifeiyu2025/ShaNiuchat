@@ -62,6 +62,7 @@ interface Strings {
     val settingsGroupApp: String
     val settingsGroupAbout: String
     val settingsItemVersion: String
+    val settingsItemCheckUpdate: String
     val settingsValueConfigured: String
     val settingsValueNotConfigured: String
     val settingsLocalePreference: String
@@ -184,6 +185,15 @@ interface Strings {
     /** 上传附件按钮的无障碍标签 */
     val uploadFile: String
 
+    // 语音（官方 read_aloud 音色选择面板）
+    val settingsGroupVoice: String
+    val settingsItemVoice: String
+    val voiceStellaName: String
+    val voiceStellaDescription: String
+    val voiceTideName: String
+    val voiceTideDescription: String
+    val upToDateToast: String
+
     // 数据管理（官方 data_controls / export_all_label / profile_delete_all_chat_button）
     val dataManagement: String
     val exportAllHistory: String
@@ -242,6 +252,7 @@ object ZhStrings : Strings {
     override val settingsGroupApp = "应用"
     override val settingsGroupAbout = "关于"
     override val settingsItemVersion = "版本"
+    override val settingsItemCheckUpdate = "检查更新"
     override val settingsValueConfigured = "已配置"
     override val settingsValueNotConfigured = "未配置"
     override val settingsLocalePreference = "语言"
@@ -312,6 +323,13 @@ object ZhStrings : Strings {
     override val voiceNetworkError = "网络异常，请稍后再试"
     override val voiceSendError = "语音发送失败"
     override val uploadFile = "上传文件"
+    override val settingsGroupVoice = "语音"
+    override val settingsItemVoice = "朗读音色"
+    override val voiceStellaName = "星海"
+    override val voiceStellaDescription = "温柔清晰"
+    override val voiceTideName = "潮汐"
+    override val voiceTideDescription = "明快活泼"
+    override val upToDateToast = "当前已是最新版本"
     override val dataManagement = "数据管理"
     override val exportAllHistory = "导出所有历史对话"
     override val importHistory = "导入历史对话"
@@ -367,6 +385,7 @@ object EnStrings : Strings {
     override val settingsGroupApp = "App"
     override val settingsGroupAbout = "About"
     override val settingsItemVersion = "Version"
+    override val settingsItemCheckUpdate = "Check for updates"
     override val settingsValueConfigured = "Configured"
     override val settingsValueNotConfigured = "Not set"
     override val settingsLocalePreference = "Language"
@@ -444,6 +463,13 @@ object EnStrings : Strings {
     override val voiceNetworkError = "Network error. Please try again later."
     override val voiceSendError = "Failed to send voice message"
     override val uploadFile = "Upload file"
+    override val settingsGroupVoice = "Voice"
+    override val settingsItemVoice = "Read-aloud voice"
+    override val voiceStellaName = "Stella"
+    override val voiceStellaDescription = "Soft and clear"
+    override val voiceTideName = "Tide"
+    override val voiceTideDescription = "Bright and lively"
+    override val upToDateToast = "You're up to date"
     override val dataManagement = "Data management"
     override val exportAllHistory = "Export data"
     override val importHistory = "Import chat history"
