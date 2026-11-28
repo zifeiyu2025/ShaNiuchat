@@ -52,8 +52,15 @@ class DrawerState(private val scope: CoroutineScope) {
     /** 跟手拖动：直接写入比例 */
     fun dragTo(value: Float) {
         settleJob?.cancel()
+        val next = value.coerceIn(0f, 1f)
+        // 收起状态下向左拖：比例恒为 0，此时不要把抽屉层挂上来，
+        // 否则会短暂闪出侧边栏的轮廓（官方手势在收起态对左滑无响应）
+        if (next == 0f && fraction == 0f) {
+            visible = false
+            return
+        }
         visible = true
-        fraction = value.coerceIn(0f, 1f)
+        fraction = next
     }
 
     /**
@@ -81,6 +88,11 @@ class DrawerState(private val scope: CoroutineScope) {
 
     private fun animateTo(target: Float) {
         settleJob?.cancel()
+        // 目标与当前都是收起态：不挂载抽屉层，避免闪一下轮廓
+        if (target == 0f && fraction == 0f) {
+            visible = false
+            return
+        }
         visible = true
         settleJob = scope.launch {
             animate(

@@ -40,6 +40,8 @@
   本应用按 Material3 `ModalNavigationDrawer` 的交互模型自绘（官方 DeepSeek App 用派生版
   `DSModalNavigationDrawer`，jadx `ui.components.drawer` 佐证）：松手按
   **位置阈值 0.5 / 速度阈值 400dp/s** 吸附，吸附动画 256ms FastOutSlowIn。
+  抽屉收起时向左拖动不做任何响应（不挂载抽屉层，避免闪出侧栏轮廓）；
+  面板位移与主内容 push 位移都按面板宽度（屏宽 80%）换算，保证两者严格同步。
   MIUI 系统手势区很宽，adb 测试受系统返回手势干扰时从 x≥80px 起滑。
 - **返回**：侧栏打开时系统返回（含边缘返回手势）先关闭侧栏、不退出应用；
   设置 / 数据管理 / 字体大小等子页逐级返回到主界面。

@@ -136,8 +136,8 @@ fun SessionDrawer(
     val groups = remember(filtered) { groupSessions(filtered) }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        // 面板宽度为屏宽 80%（官方实测 926/1156 ≈ 0.80），跟手位移量按实际宽度换算
-        val drawerWidthPx = constraints.maxWidth.toFloat()
+        // 面板宽度 = 屏宽 80%；跟手位移按面板自身宽度换算，保证与主内容的 push 位移严格一致
+        val panelWidthPx = constraints.maxWidth * DRAWER_WIDTH_FRACTION
 
         // 模态拦截层：官方实测没有可见的遮罩变暗，但点击主内容区域会关闭抽屉，
         // 因此这里保持全屏可点、不绘制底色。
@@ -159,9 +159,9 @@ fun SessionDrawer(
                 .fillMaxHeight()
                 .background(colors.sidebarFill)
                 // 跟手位移：展开比例 0→1 对应面板从屏外左侧滑入到贴边。
-                // 用 offset（布局位移）而非 graphicsLayer：后者只改绘制，
-                // 命中区域仍留在原位，抽屉收起后会在屏幕左上角留下隐形热区。
-                .offset { IntOffset((-(1f - state.fraction) * drawerWidthPx).roundToInt(), 0) }
+                // 用 graphicsLayer（绘制期位移）与主内容的 push 位移保持严格同步；
+                // 横向拖动过程中不会触发面板内容的重新布局。
+                .graphicsLayer { translationX = -(1f - state.fraction) * panelWidthPx }
                 // 消费点击：否则点在侧边栏空白处会穿透到全屏遮罩，把抽屉意外关掉
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
