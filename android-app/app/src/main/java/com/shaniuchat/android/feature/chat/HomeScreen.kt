@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,6 +134,7 @@ fun HomeScreen(
     // 落在输入区内的点击不处理，否则点输入框会刚聚焦就被清掉。
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val clipboard = LocalClipboardManager.current
     var inputArea by remember { mutableStateOf<Rect?>(null) }
     // 本节点在根坐标系里的位置：用于把输入区位置换算到本节点的局部坐标
     var rootBounds by remember { mutableStateOf(Rect.Zero) }
@@ -216,7 +219,12 @@ fun HomeScreen(
             // 首条发送隐式创建会话；hero 用鲸鱼+欢迎语替代空会话的灰色提示
             ChatContent(
                 viewModel = chatViewModel,
-                onCopyText = { toast.show(strings.copied) },
+                // 所有「复制」入口（长按菜单、操作栏、代码块）都走这一处：
+                // 真正写系统剪贴板，再提示一次
+                onCopyText = { text ->
+                    clipboard.setText(AnnotatedString(text))
+                    toast.show(strings.copied)
+                },
                 onOpenUrl = { url -> openUrl(context, url) },
                 onShowToast = { toast.show(it) },
                 // 上报输入区位置：根节点据此判断点击是否落在输入区

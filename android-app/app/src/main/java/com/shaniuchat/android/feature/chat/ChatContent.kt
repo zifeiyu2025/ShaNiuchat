@@ -832,7 +832,6 @@ private fun AssistantReply(
 ) {
     val colors = LocalChatColors.current
     val strings = LocalStrings.current
-    val clipboard = LocalClipboardManager.current
 
     val searchItems = remember(message) {
         message.blocks.filterIsInstance<ReplyBlock.WebSearchResult>().flatMap { it.items }
@@ -1007,10 +1006,7 @@ private fun AssistantReply(
                 onSelectBranch = onSelectBranch,
                 onCopy = {
                     val text = ReplyAccumulator.textOf(message)
-                    if (text.isNotBlank()) {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-                        onCopyText(text)
-                    }
+                    if (text.isNotBlank()) onCopyText(text)
                 },
                 onSpeak = { onSpeak(message) },
                 onOpenUsage = onOpenUsage,
