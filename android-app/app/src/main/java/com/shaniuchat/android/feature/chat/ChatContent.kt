@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -563,38 +565,11 @@ fun ChatContent(
                     )
                     add(
                         DsContextMenuItem(
-                            label = strings.like,
-                            icon = OfficialIcons.Like,
-                        ) {
-                            assistantMenu = null
-                            viewModel.react(message.id, 1)
-                        },
-                    )
-                    add(
-                        DsContextMenuItem(
-                            label = strings.dislike,
-                            icon = OfficialIcons.Dislike,
-                        ) {
-                            assistantMenu = null
-                            viewModel.react(message.id, -1)
-                        },
-                    )
-                    add(
-                        DsContextMenuItem(
                             label = strings.readAloud,
                             icon = OfficialIcons.Speaker,
                         ) {
                             assistantMenu = null
                             viewModel.speak(message)
-                        },
-                    )
-                    add(
-                        DsContextMenuItem(
-                            label = strings.share,
-                            icon = OfficialIcons.Share,
-                        ) {
-                            assistantMenu = null
-                            shareText(context, ReplyAccumulator.textOf(message))
                         },
                     )
                     add(
@@ -613,7 +588,7 @@ fun ChatContent(
                     val screenWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
                     val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() } - originY
                     val menuWidthPx = with(density) { 190.dp.toPx() }
-                    val menuHeightPx = with(density) { (44 * 7 + 12).dp.toPx() }
+                    val menuHeightPx = with(density) { (44 * 4 + 12).dp.toPx() }
                     val margin = with(density) { 8.dp.toPx() }
                     val gap = with(density) { 8.dp.toPx() }
                     // 以按下点为锚：横向菜单中心对着手指，纵向优先落在手指下方，放不下就翻到上方
@@ -1231,6 +1206,10 @@ private fun ComposerBar(
     // 并把光标放到末尾——官方进入编辑态时光标停在正文末尾。
     // 用 TextFieldState 而不是受控的 TextFieldValue，后者会吞掉输入法的拼音组合态。
     val textState = rememberTextFieldState(initialText = value)
+    val clipboard = LocalClipboardManager.current
+    val textToolbar = LocalTextToolbar.current
+    // 输入框在窗口坐标系里的位置：给系统文本工具条定位
+    var fieldWindowBounds by remember { mutableStateOf(Rect.Zero) }
     val currentValue by rememberUpdatedState(value)
     LaunchedEffect(value, editing) {
         // 进入编辑态强制置光标到末尾；其余情况只在文本被外部改写时同步
@@ -1312,7 +1291,48 @@ private fun ComposerBar(
                                     .fillMaxWidth()
                                     .heightIn(min = 24.dp, max = 120.dp)
                                     .focusRequester(focusRequester)
-                                    .onGloballyPositioned { onInputBoundsChange(it.boundsInRoot()) },
+                                    .onGloballyPositioned {
+                                        onInputBoundsChange(it.boundsInRoot())
+                                        fieldWindowBounds = it.boundsInWindow()
+                                    }
+                                    // 空输入框长按：Compose 自带长按不弹任何菜单（实测只有光标闪一下），
+                                    // 这里补一个与系统一致的「粘贴」浮层；有文字时仍走输入框自带的复制/剪切。
+                                    .pointerInput(Unit) {
+                                        val timeout = viewConfiguration.longPressTimeoutMillis
+                                        val slop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial,
+                                            )
+                                            if (textState.text.isNotEmpty()) return@awaitEachGesture
+                                            var canceled = false
+                                            val finished = withTimeoutOrNull(timeout) {
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                                    if (change == null || !change.pressed ||
+                                                        (change.position - down.position).getDistance() > slop
+                                                    ) {
+                                                        canceled = true
+                                                        return@withTimeoutOrNull Unit
+                                                    }
+                                                }
+                                            }
+                                            if (finished != null || canceled) return@awaitEachGesture
+                                            val clip = clipboard.getText()?.text
+                                            if (clip.isNullOrEmpty()) return@awaitEachGesture
+                                            textToolbar.showMenu(
+                                                rect = fieldWindowBounds,
+                                                onCopyRequested = null,
+                                                onPasteRequested = {
+                                                    textState.edit { replace(0, 0, clip) }
+                                                },
+                                                onCutRequested = null,
+                                                onSelectAllRequested = null,
+                                            )
+                                        }
+                                    },
                                 textStyle = TextStyle(
                                     color = colors.chatBodyText,
                                     fontSize = 16.sp,
@@ -1506,21 +1526,6 @@ private fun TogglePill(
         BasicText(
             text = text,
             style = TextStyle(color = content, fontSize = 13.sp),
-        )
-    }
-}
-
-/** 用系统分享面板分享文本 */
-private fun shareText(context: android.content.Context, text: String) {
-    if (text.isBlank()) return
-    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(android.content.Intent.EXTRA_TEXT, text)
-    }
-    runCatching {
-        context.startActivity(
-            android.content.Intent.createChooser(intent, null)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
