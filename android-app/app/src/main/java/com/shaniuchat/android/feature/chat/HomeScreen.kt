@@ -35,7 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.SolidColor
@@ -68,6 +71,8 @@ import com.shaniuchat.android.design.icon.OfficialIcons
 import com.shaniuchat.android.design.theme.ChatDimens
 import com.shaniuchat.android.design.theme.LocalChatColors
 import com.shaniuchat.android.domain.model.Session
+import com.shaniuchat.android.feature.sessions.DRAWER_CONTENT_CORNER
+import com.shaniuchat.android.feature.sessions.DRAWER_CONTENT_SHRINK
 import com.shaniuchat.android.feature.sessions.DRAWER_WIDTH_FRACTION
 import com.shaniuchat.android.feature.sessions.SessionDrawer
 import com.shaniuchat.android.feature.sessions.SessionsViewModel
@@ -180,9 +185,24 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                // 官方 push 效果：抽屉展开时主内容整体同步右移，无缩放、无遮罩变暗。
+                // 官方 push 效果（1156x2510 @480dpi 实测）：抽屉展开时主内容像一张卡片
+                // 整体右移，同时轻微缩小（全开时 95%），缩放原点在左缘中点——
+                // 因此左缘始终贴住侧栏，上下各露出一小条底下的暗色抽屉层。
                 // 用 graphicsLayer 只改绘制，不触发重组/重排。
-                .graphicsLayer { translationX = drawer.fraction * drawerWidthPx },
+                .graphicsLayer {
+                    val fraction = drawer.fraction
+                    translationX = fraction * drawerWidthPx
+                    val scale = 1f - DRAWER_CONTENT_SHRINK * fraction
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                // 卡片外观：34dp 大圆角 + 底色随展开比例从页面底浮到 bgBase
+                // （实测 0.31 时 #141414、全开 #1D1D1D，页面底 #0F0F0F）
+                .clip(RoundedCornerShape(DRAWER_CONTENT_CORNER))
+                .drawBehind {
+                    drawRect(lerp(colors.chatFill, colors.bgBase, drawer.fraction))
+                },
         ) {
             HomeTopBar(
                 title = current?.title?.takeIf { it.isNotBlank() },

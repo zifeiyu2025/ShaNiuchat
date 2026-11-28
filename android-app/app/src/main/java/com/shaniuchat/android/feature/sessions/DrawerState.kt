@@ -29,6 +29,19 @@ import kotlinx.coroutines.launch
  */
 const val DRAWER_WIDTH_FRACTION = 0.8f
 
+/**
+ * 抽屉展开时主内容的卡片形态（官方 1156x2510 @480dpi 逐帧像素实测）。
+ *
+ * 官方滑动过程中主内容不是硬邦邦地整块右移，而是像一张卡片：
+ * 全开时缩到 95%，缩放原点是**左缘中点**（左缘贴住侧栏，上下各露出一条抽屉底色）；
+ * 卡片圆角实测 100px（@3x ≈ 34dp）；底色随展开比例从页面底浮到 bgBase
+ * （展开 31% 时 #141414，全开 #1D1D1D，页面底 #0F0F0F）。
+ */
+const val DRAWER_CONTENT_SHRINK = 0.05f
+
+/** 主内容卡片的圆角（官方实测 100px @3x） */
+val DRAWER_CONTENT_CORNER = 34.dp
+
 /** 抽屉的两个停靠位置 */
 enum class DrawerValue { Closed, Open }
 
