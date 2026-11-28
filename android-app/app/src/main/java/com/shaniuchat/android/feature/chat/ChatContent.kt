@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
@@ -126,6 +127,7 @@ import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -365,8 +367,8 @@ fun ChatContent(
                                     speaking = viewModel.speakingMessageId == message.id,
                                     onSpeak = viewModel::speak,
                                     onOpenUsage = { usageMessage = message },
-                                    onLongClick = { bounds ->
-                                        assistantMenu = AssistantMenuAnchor(message, bounds)
+                                    onLongClick = { press ->
+                                        assistantMenu = AssistantMenuAnchor(message, press)
                                     },
                                     versions = viewModel.branchMap[message.parentId ?: ""] ?: emptyList(),
                                     onSelectBranch = viewModel::selectBranch,
@@ -608,18 +610,22 @@ fun ChatContent(
                 modifier = Modifier.offset {
                     val originX = rootBounds.left
                     val originY = rootBounds.top
+                    val screenWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
                     val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() } - originY
+                    val menuWidthPx = with(density) { 190.dp.toPx() }
                     val menuHeightPx = with(density) { (44 * 7 + 12).dp.toPx() }
-                    val below = anchor.bounds.bottom + 4.dp.toPx() - originY
-                    val y = if (below + menuHeightPx > screenHeight) {
-                        (anchor.bounds.top - menuHeightPx - 4.dp.toPx() - originY).coerceAtLeast(0f)
+                    val margin = with(density) { 8.dp.toPx() }
+                    val gap = with(density) { 8.dp.toPx() }
+                    // 以按下点为锚：横向菜单中心对着手指，纵向优先落在手指下方，放不下就翻到上方
+                    val x = (anchor.press.x - originX - menuWidthPx / 2f)
+                        .coerceIn(margin, (screenWidth - menuWidthPx - margin).coerceAtLeast(margin))
+                    val below = anchor.press.y - originY + gap
+                    val y = if (below + menuHeightPx + margin > screenHeight) {
+                        (anchor.press.y - originY - menuHeightPx - gap).coerceAtLeast(margin)
                     } else {
                         below
                     }
-                    IntOffset(
-                        x = (anchor.bounds.left - originX).roundToInt().coerceAtLeast(0),
-                        y = y.roundToInt(),
-                    )
+                    IntOffset(x.roundToInt(), y.roundToInt())
                 },
             )
         }
@@ -629,8 +635,8 @@ fun ChatContent(
 /** 长按菜单的锚点：目标消息 + 它在根坐标系里的位置 */
 private data class UserMenuAnchor(val message: UserMessage, val bounds: Rect)
 
-/** AI 回复长按菜单的锚点 */
-private data class AssistantMenuAnchor(val message: AssistantMessage, val bounds: Rect)
+/** AI 回复长按菜单的锚点：目标消息 + 按下位置（根坐标系） */
+private data class AssistantMenuAnchor(val message: AssistantMessage, val press: Offset)
 
 private fun lastLength(message: Message): Int = when (message) {
     is AssistantMessage -> message.blocks.sumOf { block ->
@@ -841,7 +847,8 @@ private fun AssistantReply(
     speaking: Boolean,
     onSpeak: (AssistantMessage) -> Unit,
     onOpenUsage: () -> Unit,
-    onLongClick: (Rect) -> Unit,
+    /** 长按位置（根坐标），菜单以它为锚点 */
+    onLongClick: (Offset) -> Unit,
     versions: List<String>,
     onSelectBranch: (String?, String) -> Unit,
     mermaidRenderer: MermaidRenderer? = null,
@@ -895,13 +902,41 @@ private fun AssistantReply(
         Modifier
             .fillMaxWidth()
             .onGloballyPositioned { cellBounds = it.boundsInRoot() }
-            // 官方实测：长按 AI 回复正文弹操作菜单（复制/选择文本/重新生成/喜欢/不喜欢/朗读/分享/本轮用量）
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-                onLongClick = { onLongClick(cellBounds) },
-            )
+            // 官方实测：长按 AI 回复正文弹操作菜单（复制/选择文本/重新生成/喜欢/不喜欢/朗读/分享/本轮用量）。
+            // 在 Initial 阶段“旁观”按下、不消费事件：正文里的链接、代码块复制、思考折叠照常可点，
+            // 长按也不会被这些子节点吃掉（挂在 combinedClickable 上时，按到它们就弹不出菜单）。
+            .pointerInput(Unit) {
+                val timeout = viewConfiguration.longPressTimeoutMillis
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var canceled = false
+                    val finished = withTimeoutOrNull(timeout) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed ||
+                                (change.position - down.position).getDistance() > slop
+                            ) {
+                                canceled = true
+                                return@withTimeoutOrNull Unit
+                            }
+                        }
+                    }
+                    if (finished != null || canceled) return@awaitEachGesture
+                    // 长按成立：菜单锚定在按下的位置（根坐标），而不是整条消息的左下角
+                    onLongClick(cellBounds.topLeft + down.position)
+                    // 吞掉这次抬起，避免菜单弹出的同时把下面的链接/复制按钮也点了
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial)
+                            .changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                    }
+                }
+            }
             .padding(bottom = 10.dp),
     ) {
         units.forEach { unit ->
