@@ -1,5 +1,6 @@
 package com.shaniuchat.android.feature.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -106,6 +107,9 @@ fun HomeScreen(
     // 侧边栏：任意位置横向滑动开合，主内容随抽屉同步右移（官方 push 效果）
     val drawer = rememberDrawerState()
     val density = LocalDensity.current
+
+    // 侧栏打开时，系统返回（含边缘返回手势）先关闭侧栏，而不是退出应用（与官方一致）
+    BackHandler(enabled = drawer.visible) { drawer.close() }
     // 多选模式：官方形态是侧边栏标题换成「选择对话」，条目前带圆圈，底部换操作栏
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
