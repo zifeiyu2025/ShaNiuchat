@@ -78,7 +78,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1204,8 +1203,8 @@ private fun ComposerBar(
     val textState = rememberTextFieldState(initialText = value)
     val clipboard = LocalClipboardManager.current
     val textToolbar = LocalTextToolbar.current
-    // 输入框在窗口坐标系里的位置：给系统文本工具条定位
-    var fieldWindowBounds by remember { mutableStateOf(Rect.Zero) }
+    // 输入框在根坐标系里的位置：系统文本工具条按根坐标定位
+    var fieldRootBounds by remember { mutableStateOf(Rect.Zero) }
     val currentValue by rememberUpdatedState(value)
     LaunchedEffect(value, editing) {
         // 进入编辑态强制置光标到末尾；其余情况只在文本被外部改写时同步
@@ -1289,7 +1288,7 @@ private fun ComposerBar(
                                     .focusRequester(focusRequester)
                                     .onGloballyPositioned {
                                         onInputBoundsChange(it.boundsInRoot())
-                                        fieldWindowBounds = it.boundsInWindow()
+                                        fieldRootBounds = it.boundsInRoot()
                                     }
                                     // 空输入框长按：Compose 自带长按不弹任何菜单（实测只有光标闪一下），
                                     // 这里补一个与系统一致的「粘贴」浮层；有文字时仍走输入框自带的复制/剪切。
@@ -1318,8 +1317,12 @@ private fun ComposerBar(
                                             if (finished != null || canceled) return@awaitEachGesture
                                             val clip = clipboard.getText()?.text
                                             if (clip.isNullOrEmpty()) return@awaitEachGesture
+                                            // 先聚焦并弹出输入法，再按输入框的**根坐标**弹系统工具条：
+                                            // 系统工具条按根坐标定位，传窗口坐标会多出状态栏偏移，键盘一弹就乱跳
+                                            focusRequester.requestFocus()
+                                            keyboard?.show()
                                             textToolbar.showMenu(
-                                                rect = fieldWindowBounds,
+                                                rect = fieldRootBounds,
                                                 onCopyRequested = null,
                                                 onPasteRequested = {
                                                     textState.edit { replace(0, 0, clip) }
