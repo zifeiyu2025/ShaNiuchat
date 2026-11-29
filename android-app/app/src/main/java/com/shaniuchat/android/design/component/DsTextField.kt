@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -62,8 +66,11 @@ fun DsTextField(
     enabled: Boolean = true,
     isError: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    showPaste: Boolean = false,
+    pasteContentDescription: String = "粘贴",
 ) {
     val colors = LocalChatColors.current
+    val clipboard = LocalClipboardManager.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     var revealed by rememberSaveable { mutableStateOf(!password) }
@@ -117,6 +124,26 @@ fun DsTextField(
             )
         }
 
+        if (showPaste) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .semantics { contentDescription = pasteContentDescription }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = enabled,
+                    ) {
+                        // 从系统剪贴板取文本，去掉首尾空白后整体替换
+                        val text = clipboard.getText()?.text?.trim().orEmpty()
+                        if (text.isNotEmpty()) onValueChange(text)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                PasteIcon(tint = colors.labelTertiary)
+            }
+        }
+
         if (password) {
             Box(
                 modifier = Modifier
@@ -167,6 +194,32 @@ private fun EyeIcon(visible: Boolean, tint: Color) {
                 )
             }
         }
+    }
+}
+
+/** 自绘「粘贴」图标：剪贴板外框 + 顶部夹子 */
+@Composable
+private fun PasteIcon(tint: Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val stroke = 1.4.dp.toPx()
+        val w = size.width
+        val h = size.height
+        // 剪贴板外框
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.19f, h * 0.20f),
+            size = Size(w * 0.62f, h * 0.68f),
+            cornerRadius = CornerRadius(w * 0.09f),
+            style = Stroke(width = stroke),
+        )
+        // 顶部夹子
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.37f, h * 0.09f),
+            size = Size(w * 0.26f, h * 0.15f),
+            cornerRadius = CornerRadius(w * 0.05f),
+            style = Stroke(width = stroke),
+        )
     }
 }
 

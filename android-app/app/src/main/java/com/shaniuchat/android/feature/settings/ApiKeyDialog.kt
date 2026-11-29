@@ -87,6 +87,8 @@ fun ApiKeyDialog(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                 ),
+                showPaste = true,
+                pasteContentDescription = strings.paste,
             )
 
             if (failure != null) {

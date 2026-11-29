@@ -33,6 +33,7 @@ interface Strings {
     val regenerate: String
     val back: String
     val copy: String
+    val paste: String
     val sourceWebPages: String
     val sourceTitle: String
     val copied: String
@@ -359,6 +360,7 @@ object ZhStrings : Strings {
     override val regenerate = "重新生成"
     override val back = "返回"
     override val copy = "复制"
+    override val paste = "粘贴"
     override val sourceWebPages = "个网页"
     override val sourceTitle = "参考来源"
     override val copied = "已复制"
@@ -550,6 +552,7 @@ object EnStrings : Strings {
     override val regenerate = "Regenerate"
     override val back = "Back"
     override val copy = "Copy"
+    override val paste = "Paste"
     override val sourceWebPages = "web pages"
     override val sourceTitle = "Sources"
     override val copied = "Copied"
