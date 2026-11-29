@@ -230,8 +230,19 @@
   字体大小与朗读音色行**不显示值**；检查更新值 = 「版本名(版本号)」如 2.10.0(301)。
   官方没有独立的「个性化」开关入口可见于该账号（`thinking_auto_fold` 键存在但
   设置页无此行），且 chat-demo 无此功能，故本项目不加。
-- **设置页下拉**：滚动内容**整体跟手下移 + 松手弹簧回弹**（标题栏固定不动），
-  不是 Android 默认的像素拉伸；实测阻尼约 0.35、回弹 100~150ms。
+- **设置页下拉**：**Compose 原生 overscroll**，不是内容整体位移。逆向官方 APK 结论：
+  `SettingsPage.kt` 只调 `yd3.S`（`rememberScrollState`，Scroll.kt:71）+ `yd3.V`
+  （`verticalScroll`），把 ScrollState 自带的 `overscrollEffect` 传给滚动节点，底层即
+  Android 12+ `EdgeEffect` 的像素拉伸/回弹；全文件无 `NestedScrollConnection` /
+  `Animatable` / `spring` / `offset` / `graphicsLayer` 等自造下拉代码。对话列表同理，
+  `ChatMessageList` 显式 `gd8.a`（`rememberOverscrollEffect`，Overscroll.kt:343）后传给
+  `LazyColumn`。**触发前提**：列表内容高于视口、滚到顶继续下拉才生效（真机逐帧实测
+  下拉时「账号管理」行 bounds 完全不变，证明是拉伸而非位移）。
+  逆向注意：R8 把 Compose 类混淆进 `defpackage`，按类名搜不到 Overscroll/Spring，
+  须按 source-trace 字符串（如 `SettingsPage.kt`）与资源 id 反查。
+  本项目决策：早期基于误判在设置页自造 `nestedScroll + offset + spring`，现已删除，
+  改为官方同款 `verticalScroll(rememberScrollState())`；因设置页内容短于视口，在
+  「关于」上方加「待实现」占位分组撑出滚动范围，让原生 overscroll 得以触发。
 - **设置项选择弹窗**（外观 / 语言 / 朗读音色）：**居中对话框**（非底部面板），
   宽度 ≈ 屏宽 75%（实测 867/1156，约 289dp），圆角 20dp，标题居中 20sp，
   标题下与按钮上各一条 1dp 分隔线；选项左侧为**单选圆圈**（选中 = 实心圆点，
