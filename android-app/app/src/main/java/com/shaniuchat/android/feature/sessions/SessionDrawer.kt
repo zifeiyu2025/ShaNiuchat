@@ -78,12 +78,12 @@ private val EN_MONTHS = listOf(
  * 会话侧边栏。
  *
  * 结构对齐官方：整块更暗底色 + 顶部胶囊搜索框 + 纯文字列表（无卡片、无分割线）
- * + 底部用户区，宽度 300dp（官方实测 299dp）。
+ * + 底部用户区，宽度按屏宽 80%（官方大屏实测约 308dp，随屏幕自适应）。
  *
  * 长按会话项弹出的是**锚定在项下方的浮动菜单**（官方实测形态），而非底部动作面板。
  *
  * 交互对齐官方（见 [DrawerState]）：面板随手指跟手位移，左滑关闭，
- * 遮罩透明度随展开比例变化。
+ * 主内容同步右移并卡片化，无变暗遮罩。
  */
 @Composable
 fun SessionDrawer(
@@ -125,6 +125,10 @@ fun SessionDrawer(
     val density = LocalDensity.current
     // 官方菜单右边缘与列表项右边缘对齐，而非左对齐
     val menuWidth = with(density) { 190.dp.toPx() }
+    // DsContextMenu：4 项 × 44dp + 上下各 6dp 内边距 = 188dp
+    val menuHeight = with(density) { (44 * 4 + 12).dp.toPx() }
+    val menuGap = with(density) { 4.dp.toPx() }
+    val menuMargin = with(density) { 8.dp.toPx() }
 
     val filtered = remember(sessions, query) {
         if (query.isBlank()) {
@@ -147,9 +151,7 @@ fun SessionDrawer(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {
-                        if (menuAnchor != null) menuAnchor = null else onDismiss()
-                    },
+                    onClick = onDismiss,
                 ),
         )
 
@@ -157,11 +159,11 @@ fun SessionDrawer(
             modifier = Modifier
                 .fillMaxWidth(DRAWER_WIDTH_FRACTION)
                 .fillMaxHeight()
-                .background(colors.sidebarFill)
                 // 跟手位移：展开比例 0→1 对应面板从屏外左侧滑入到贴边。
-                // 用 graphicsLayer（绘制期位移）与主内容的 push 位移保持严格同步；
-                // 横向拖动过程中不会触发面板内容的重新布局。
+                // graphicsLayer 只变换它**后面**的绘制；背景必须放在它之后，
+                // 否则底色会留在面板最终位置，拖动一开始就盖住主内容左侧。
                 .graphicsLayer { translationX = -(1f - state.fraction) * panelWidthPx }
+                .background(colors.sidebarFill)
                 // 消费点击：否则点在侧边栏空白处会穿透到全屏遮罩，把抽屉意外关掉
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -219,12 +221,12 @@ fun SessionDrawer(
                             onClick = {
                                 if (selectionMode) onToggleSelected(session) else onSelect(session)
                             },
-                            onLongClick = { bounds ->
-                                menuAnchor = MenuAnchor(session, bounds)
+                            onLongClick = { getBounds ->
+                                menuAnchor = MenuAnchor(session, getBounds)
                             },
                             // 官方实测：当前会话行尾的 ⋯ 单击即弹菜单（与长按同菜单）
-                            onMenuClick = { bounds ->
-                                menuAnchor = MenuAnchor(session, bounds)
+                            onMenuClick = { getBounds ->
+                                menuAnchor = MenuAnchor(session, getBounds)
                             },
                         )
                     }
@@ -245,6 +247,20 @@ fun SessionDrawer(
                     onStartCall = onStartCall,
                 )
             }
+        }
+
+        if (menuAnchor != null) {
+            // 菜单打开时先吃掉外部点击：点其它会话行/空白处只关闭菜单，
+            // 不穿透到会话行触发切会话，也不误关抽屉（与聊天区菜单一致）。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { menuAnchor = null },
+                    ),
+            )
         }
 
         menuAnchor?.let { anchor ->
@@ -289,17 +305,33 @@ fun SessionDrawer(
                     )
                 },
                 modifier = Modifier.offset {
-                    IntOffset(
-                        x = (anchor.bounds.right - menuWidth).roundToInt(),
-                        y = (anchor.bounds.bottom + 4.dp.toPx()).roundToInt(),
-                    )
+                    val bounds = anchor.bounds()
+                    // 面板位移用的是 graphicsLayer（绘制期变换），boundsInRoot() 不含这部分；
+                    // 菜单是面板的兄弟节点，因此要手动补上跟手位移，半开/关动画期间也贴着行。
+                    val panelTranslationX = -(1f - state.fraction) * panelWidthPx
+                    val maxX = (constraints.maxWidth - menuWidth - menuMargin)
+                        .coerceAtLeast(menuMargin)
+                    val x = (bounds.right - menuWidth + panelTranslationX)
+                        .coerceIn(menuMargin, maxX)
+                    val below = bounds.bottom + menuGap
+                    // 下方放不下就翻到行上方；两种方向都做边界夹取，保证四项都点得到
+                    val y = if (below + menuHeight > constraints.maxHeight) {
+                        (bounds.top - menuHeight - menuGap).coerceAtLeast(0f)
+                    } else {
+                        below
+                    }
+                    IntOffset(x.roundToInt(), y.roundToInt())
                 },
             )
         }
     }
 }
 
-private data class MenuAnchor(val session: Session, val bounds: Rect)
+/**
+ * 菜单锚点。[bounds] 返回会话行**当前**的根坐标：LazyColumn 滚动时由行自身更新状态，
+ * 菜单的 offset lambda 读取该状态，避免锚点停在打开菜单那一刻的旧位置。
+ */
+private data class MenuAnchor(val session: Session, val bounds: () -> Rect)
 
 @Composable
 private fun DrawerSearchField(
@@ -371,14 +403,16 @@ private fun DrawerSessionRow(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: (Rect) -> Unit,
+    onLongClick: (() -> Rect) -> Unit,
     selectionMode: Boolean = false,
     checked: Boolean = false,
-    onMenuClick: (Rect) -> Unit = {},
+    onMenuClick: (() -> Rect) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val typography = LocalChatTypography.current
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    // 用状态保存行位置：列表滚动时 onGloballyPositioned 会更新，
+    // 已打开的菜单通过 getBounds 读到最新值，不会停在旧位置。
+    val bounds = remember { mutableStateOf(Rect.Zero) }
 
     Box(
         modifier = Modifier
@@ -388,12 +422,12 @@ private fun DrawerSessionRow(
             .clip(RoundedCornerShape(ChatDimens.radiusSm))
             // 官方当前会话行 = 蓝灰底（#2A3141，即 chipFill）+ 品牌蓝标题 + 行尾灰色 ⋯
             .background(if (selected && !selectionMode) colors.chipFill else Color.Transparent)
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .onGloballyPositioned { bounds.value = it.boundsInRoot() }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-                onLongClick = { onLongClick(bounds) },
+                onLongClick = { onLongClick { bounds.value } },
             )
             .padding(start = if (selectionMode) 12.dp else 12.dp, end = 12.dp),
         contentAlignment = Alignment.CenterStart,
@@ -422,7 +456,7 @@ private fun DrawerSessionRow(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = { onMenuClick(bounds) },
+                            onClick = { onMenuClick { bounds.value } },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

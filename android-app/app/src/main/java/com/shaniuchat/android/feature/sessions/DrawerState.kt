@@ -50,7 +50,8 @@ enum class DrawerValue { Closed, Open }
  *
  * 官方形态（模拟器实测 + docs/official-ui-baselines.md）：
  * 屏幕**任意位置**横向滑动都能开合抽屉；抽屉跟手移动，
- * 同时主内容整体向右平移同样的距离（push 效果，无缩放、无遮罩变暗）；
+ * 同时主内容整体向右平移同样的距离（push 效果）并轻微缩小成卡片
+ * （左缘贴住面板、95% 缩放、34dp 圆角，无遮罩变暗）；
  * 松手按位置与甩动速度吸附到开/关。
  *
  * 实现直接用 Compose 官方的 [AnchoredDraggableState]（Material3 `ModalNavigationDrawer`

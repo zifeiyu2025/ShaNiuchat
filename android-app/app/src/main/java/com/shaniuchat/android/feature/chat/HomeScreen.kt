@@ -113,6 +113,19 @@ fun HomeScreen(
         }
     }
 
+    // 语音识别成功后直接发送：与文字发送走同一条路径，欢迎态会先建会话再发首条消息
+    LaunchedEffect(viewModel, chatViewModel) {
+        chatViewModel.setVoiceSendHandler { text ->
+            val draft = chatViewModel.input
+            chatViewModel.input = if (draft.isBlank()) text else "$draft $text"
+            if (viewModel.currentSessionId == null) {
+                viewModel.createSession { session -> chatViewModel.bindAndSend(session.id) }
+            } else {
+                chatViewModel.send()
+            }
+        }
+    }
+
     // 侧边栏：任意位置横向滑动开合，主内容随抽屉同步右移（官方 push 效果）
     val drawer = rememberDrawerState()
     val density = LocalDensity.current
@@ -199,10 +212,13 @@ fun HomeScreen(
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(0f, 0.5f)
+                    // 与官方一致：拖动一开始主内容就是一张带圆角的卡片，
+                    // 左侧让出来的区域明确属于抽屉，而不是凭空预留的空白。
+                    shape = RoundedCornerShape(DRAWER_CONTENT_CORNER)
+                    clip = true
                 }
-                // 卡片外观：34dp 大圆角 + 底色随展开比例从页面底浮到 bgBase
+                // 底色随展开比例从页面底浮到 bgBase
                 // （实测 0.31 时 #141414、全开 #1D1D1D，页面底 #0F0F0F）
-                .clip(RoundedCornerShape(DRAWER_CONTENT_CORNER))
                 .drawBehind {
                     drawRect(lerp(colors.chatFill, colors.bgBase, drawer.fraction))
                 },

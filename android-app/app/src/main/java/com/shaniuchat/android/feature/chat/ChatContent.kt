@@ -126,6 +126,7 @@ import com.shaniuchat.android.feature.chat.markdown.MarkdownView
 import com.shaniuchat.android.feature.chat.search.SearchSourcePill
 import com.shaniuchat.android.feature.chat.search.SearchSourceSheet
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -256,7 +257,7 @@ fun ChatContent(
             .onGloballyPositioned { rootBounds = it.boundsInRoot() }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
-                    while (true) {
+                    voiceLoop@ while (true) {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val areaRoot = voiceTalkBounds.value
                         if (!viewModel.voiceMode || areaRoot == null) continue
@@ -264,18 +265,31 @@ fun ChatContent(
                         if (!area.contains(down.position)) continue
                         down.consume()
                         var dy = 0f
+                        // Compose 1.7 没有 PointerEventType.Cancel：来电/通知手势等系统取消会
+                        // 取消 pointerInput 协程，或让手指 id 从事件流里消失；两种都按取消处理。
+                        var interrupted = false
                         viewModel.startVoiceRecording()
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            dy += change.positionChange().y
-                            viewModel.updateVoiceSwipe(dy / density.density)
-                            change.consume()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    interrupted = true
+                                    break
+                                }
+                                if (!change.pressed) break
+                                dy += change.positionChange().y
+                                viewModel.updateVoiceSwipe(dy / density.density)
+                                change.consume()
+                            }
+                        } catch (_: CancellationException) {
+                            interrupted = true
                         }
                         viewModel.finishVoiceRecording(
-                            dy / density.density <= -VoiceGesture.CANCEL_THRESHOLD_DP,
+                            cancel = interrupted ||
+                                dy / density.density <= -VoiceGesture.CANCEL_THRESHOLD_DP,
                         )
+                        if (interrupted) break@voiceLoop
                     }
                 }
             }

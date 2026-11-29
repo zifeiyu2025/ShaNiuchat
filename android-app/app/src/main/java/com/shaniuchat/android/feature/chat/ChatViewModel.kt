@@ -121,6 +121,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val recorder = AudioRecorder()
     private var voiceJob: Job? = null
 
+    /**
+     * 识别成功后的直接发送回调，由主页注入：负责把文本并入草稿，
+     * 并在欢迎态先建会话再发送。未注入时退化为「填入草稿 + 有会话则发送」。
+     */
+    private var voiceSendHandler: ((String) -> Unit)? = null
+
+    fun setVoiceSendHandler(handler: (String) -> Unit) {
+        voiceSendHandler = handler
+    }
+
     fun open(id: String) {
         if (sessionId == id) return
         sessionId = id
@@ -430,8 +440,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     voiceSeconds = 0
                     voiceLevels = emptyList()
                     if (text.isNotEmpty()) {
-                        // 识别结果直接落到输入框，由用户确认后再发送
-                        input = if (input.isBlank()) text else "$input $text"
+                        // 官方行为：松手识别成功后直接发送，不再等用户点发送
+                        val handler = voiceSendHandler
+                        if (handler != null) {
+                            handler(text)
+                        } else {
+                            input = if (input.isBlank()) text else "$input $text"
+                            if (sessionId != null) send()
+                        }
                     } else {
                         voiceNotice = VoiceNotice.EMPTY
                     }
